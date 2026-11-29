@@ -423,10 +423,21 @@ test('/follow-up status lists apps, connections and who asked for the band', asy
   expect((await command($, 'status')).text).toContain('Band: asked for by desktop')
 })
 
-test('/follow-up options says when no app draws the panel', async ($, on) => {
+test('/follow-up options answers a text menu when no app draws the panel', async ($, on) => {
   mount(on, { paneUndrawn: true })
   await start($)
-  expect((await command($, 'options')).text).toContain('no app is drawing it')
+  await command($, 'mode intercept')
+  const menu = (await command($, 'options')).text ?? ''
+  expect(menu).toContain('no app is drawing the panel')
+  expect(menu).toContain('● /follow-up mode intercept')
+  expect(menu).toContain('○ /follow-up mode warn')
+  expect(menu).toContain('/follow-up threshold 50|60|70|75|80|85|90')
+})
+
+test('/follow-up options opens the panel where an app draws it', async ($, on) => {
+  mount(on)
+  await start($)
+  expect((await command($, 'options')).text).toBe('Follow-up panel opened.')
 })
 
 // ── Local sessions ──────────────────────────────────────────────────────────

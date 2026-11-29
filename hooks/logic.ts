@@ -451,3 +451,24 @@ export const backgroundArgs = (command: string, title: string, d: LocalChildData
 export const backgroundId = (output: string): string | undefined =>
   output.match(/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/i)?.[0] ??
   output.match(/\bid[:\s]+([A-Za-z0-9_-]{6,})/i)?.[1]
+
+/** The options as a text menu, for where no app draws the panel: current value and the command for each. */
+export const optionsMenu = (o: Options): string =>
+  [
+    'Follow-up options (no app is drawing the panel here, so type the command for the value you want):',
+    '',
+    `When it kicks in — now: ${o.mode}`,
+    ...MODES.map(m => `  ${m === o.mode ? '●' : '○'} /follow-up mode ${m}   (${MODE_DESCRIPTION[m]})`),
+    `Warning threshold — now: ${o.threshold} %`,
+    `  /follow-up threshold ${THRESHOLDS.join('|')}`,
+    `Rename the previous session — now: ${o.renamePrevious ? 'on' : 'off'}`,
+    `  ${o.renamePrevious ? '●' : '○'} /follow-up rename on   ${o.renamePrevious ? '○' : '●'} /follow-up rename off`,
+    `Handoff effort — now: ${o.handoffEffort}`,
+    ...EFFORTS.map(x => `  ${x === o.handoffEffort ? '●' : '○'} /follow-up effort ${x}`),
+    `The new session first — now: ${o.newSessionStart}`,
+    ...STARTS.map(x => `  ${x === o.newSessionStart ? '●' : '○'} /follow-up start ${x}   (${x === 'wait' ? 'sums up and waits' : 'carries on'})`),
+    `Block on git stash — now: ${o.blockOnStash ? 'on' : 'off'}`,
+    `  ${o.blockOnStash ? '●' : '○'} /follow-up stash on   ${o.blockOnStash ? '○' : '●'} /follow-up stash off`,
+    '',
+    'Back to the plugin configuration: /follow-up reset',
+  ].join('\n')

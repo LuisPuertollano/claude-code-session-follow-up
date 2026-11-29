@@ -23,6 +23,7 @@ import {
   gitReasons,
   jsonOf,
   merge,
+  optionsMenu,
   partsInList,
   parseCommand,
   readSession,
@@ -82,11 +83,11 @@ async function resetOptions($: E, base: Options): Promise<Options> {
 }
 
 /** Opens the panel and says whether any app draws it. */
+/** Opens the panel; where no app draws it, answers the options as a text menu instead. */
 async function openPanel($: E): Promise<string> {
   const r = await $.ui.open({ id: PANE, title: 'Follow-up' })
-  return r.isPlaced
-    ? 'Follow-up panel opened.'
-    : `The panel is open, but no app is drawing it right now (${r.reason}).`
+  if (r.isPlaced) return 'Follow-up panel opened.'
+  return optionsMenu(await read($, options))
 }
 
 // ── Git: what the new session would not see ────────────────────────────────
