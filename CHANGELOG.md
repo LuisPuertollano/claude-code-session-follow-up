@@ -3,6 +3,21 @@
 Every change that reaches `main` bumps `version` in `.claude-plugin/plugin.json`
 and gets a line here, so installs with auto-update pick it up.
 
+## 0.2.1
+
+Fixes found in the first real run of 0.2.0:
+
+- Titles: a suffix written by `relevo` (“· parte 1 → continúa en parte 2”) or
+  in other words (`part`, `parte`, `partie`, `Teil`, `deel`) is recognised
+  instead of piling up; a second follow-up from the same session takes the
+  next free part instead of repeating one.
+- Git check: each session repository is looked for in the session root, under
+  it and beside it. Before, a session whose root was not itself a repository
+  passed without checking anything; now a main repository whose checkout is
+  not found blocks the follow-up.
+- Several repositories: the new session is told to attach the others itself
+  with `add_repo`, instead of only being warned.
+
 ## 0.2.0
 
 - Local sessions (terminal, desktop app, Remote Control): when the

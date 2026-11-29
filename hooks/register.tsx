@@ -23,9 +23,11 @@ import {
   gitReasons,
   jsonOf,
   merge,
+  partsInList,
   parseCommand,
   readSession,
-  repoFolder,
+  repoCandidates,
+  repoSlug,
   textOf,
   thresholdNote,
   titles,
@@ -51,7 +53,6 @@ const vetoed = atom({ plugin: 'follow-up', key: 'vetoed' } as const, false)
 const RUNNING: readonly Phase['kind'][] = ['checking', 'writing', 'creating']
 
 const noTrailingSlash = (p: string) => p.replace(/\/+$/, '')
-const parentDir = (p: string) => noTrailingSlash(p).replace(/\/[^/]*$/, '') || '/'
 
 // ── State and options ───────────────────────────────────────────────────────
 // Every function that takes `$` is declared up here: that is how the validator reads it.
@@ -126,22 +127,45 @@ async function checkGit(
   o: Options,
 ): Promise<{ reasons: string[]; branch?: string; notes: string[] }> {
   const root = noTrailingSlash(await $.session.root())
-  const others = parent.repos.slice(1).map(u => `${parentDir(root)}/${repoFolder(u)}`)
   const reasons: string[] = []
   const notes: string[] = []
   let branch: string | undefined
 
-  for (const [i, folder] of [root, ...others].entries()) {
-    const g = await readGit($, folder)
-    if (!g) {
-      if (i === 0) reasons.push(`Could not run git in ${folder}; cannot make sure everything is pushed.`)
-      else notes.push(`Repository not found at ${folder}; not checked.`)
+  if (parent.repos.length === 0) {
+    const g = await readGit($, root)
+    if (g) reasons.push(...gitReasons(g, o.blockOnStash))
+    return { reasons, branch: g?.isRepo && g.branch !== 'HEAD' ? g.branch : undefined, notes }
+  }
+
+  for (const [i, url] of parent.repos.entries()) {
+    let found: GitState | undefined
+    for (const folder of repoCandidates(root, url)) {
+      const g = await readGit($, folder)
+      if (g?.isRepo) {
+        found = g
+        break
+      }
+    }
+    if (!found) {
+      const msg = `Could not find the checkout of ${repoSlug(url)} near ${root}; cannot make sure it is pushed.`
+      if (i === 0) reasons.push(msg)
+      else notes.push(msg)
       continue
     }
-    reasons.push(...gitReasons(g, o.blockOnStash))
-    if (i === 0 && g.isRepo && g.branch && g.branch !== 'HEAD') branch = g.branch
+    reasons.push(...gitReasons(found, o.blockOnStash))
+    if (i === 0 && found.branch && found.branch !== 'HEAD') branch = found.branch
   }
   return { reasons, branch, notes }
+}
+
+/** Part numbers already used by this session's follow-ups, so a new one does not repeat them. */
+async function takenParts($: E): Promise<number[]> {
+  try {
+    const r = await $.mcp.call(SERVER, 'list_sessions', { children: true, limit: 100 })
+    return r.isError ? [] : partsInList(jsonOf(r.content))
+  } catch {
+    return []
+  }
 }
 
 // ── The follow-up ───────────────────────────────────────────────────────────
@@ -208,7 +232,7 @@ async function followUp($: E, base: Options): Promise<string> {
 
     // 4. The new session: same environment, repository and branch, linked to this one.
     await setPhase($, { kind: 'creating' })
-    const t = titles(parent.title)
+    const t = titles(parent.title, await takenParts($))
     const data = { parent, handoff: handoff.text, start: o.newSessionStart, part: t.part }
     const created = await $.mcp.call(SERVER, 'create_session', createArgs(data, t.child))
     if (created.isError) return await fail($, `create_session failed: ${textOf(created.content).slice(0, 400)}`)
@@ -224,7 +248,7 @@ async function followUp($: E, base: Options): Promise<string> {
     const notes = [...checked.notes]
     if (parent.repos.length > 1) {
       notes.push(
-        `This session had ${parent.repos.length} repositories; the new one only has ${parent.repos[0]}. Add the others from the new session.`,
+        `The new session starts with ${repoSlug(parent.repos[0] ?? '')} and attaches the others itself: ${parent.repos.slice(1).map(repoSlug).join(', ')}.`,
       )
     }
     if (parent.repos.length === 0) notes.push('This session has no repository, so the new one has none either.')

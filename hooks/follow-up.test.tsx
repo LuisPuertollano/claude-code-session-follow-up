@@ -13,6 +13,9 @@ import {
   gitReasons,
   merge,
   parseCommand,
+  partOf,
+  partsInList,
+  repoCandidates,
   readSession,
   thresholdNote,
   titles,
@@ -65,7 +68,18 @@ type Call = { server: string; tool: string; args: Record<string, unknown> }
 /** The fake engine: what sits beneath the mod for every call it makes. */
 const mount = (
   on: On,
-  o: { git?: Git; percent?: number; create?: unknown; paneUndrawn?: boolean; local?: boolean; bgOutput?: string } = {},
+  o: {
+    git?: Git
+    percent?: number
+    create?: unknown
+    paneUndrawn?: boolean
+    local?: boolean
+    bgOutput?: string
+    root?: string
+    repos?: string[]
+    notRepos?: string[]
+    children?: string[]
+  } = {},
 ) => {
   const calls: Call[] = []
   const toasts: string[] = []
@@ -76,7 +90,7 @@ const mount = (
 
   on('command.register', () => ({ value: { command: 'follow-up' } }))
   on('session.start', (_, e) => ({ cwd: e.cwd }))
-  on('session.root', () => ({ value: '/home/user/project' }))
+  on('session.root', () => ({ value: o.root ?? '/home/user/project' }))
   on('session.surfaces', () => ({ value: ['desktop'] }))
   on('session.usage', () => ({
     value: { startedAt: 0, context: { percent: o.percent ?? 40, window: 1_000_000 } } as never,
@@ -110,6 +124,9 @@ const mount = (
       const out = o.bgOutput ?? 'Started in the background: 1b9d6bcd-bbfd-4b2d-9b5d-ab8dfbbd4bed'
       return { value: { exitCode: 0, stdout: out, stderr: '', isStdoutTruncated: false, isStderrTruncated: false } }
     }
+    if (o.notRepos?.includes(e.init?.cwd ?? '')) {
+      return { value: { exitCode: 128, stdout: '', stderr: 'not a git repository', isStdoutTruncated: false, isStderrTruncated: false } }
+    }
     return { value: gitAnswer(e.argv, { ...CLEAN, ...o.git }) }
   })
   on('model.fork', (_, e) => {
@@ -118,7 +135,12 @@ const mount = (
   })
   on('mcp.call', (_, e) => {
     calls.push(e)
-    if (e.tool === 'get_session') return o.local ? { deny: 'server not connected' } : { value: text(GET_SESSION) }
+    if (e.tool === 'get_session') {
+      if (o.local) return { deny: 'server not connected' }
+      const sources = (o.repos ?? [REPO]).map(url => ({ git_repository: { url } }))
+      return { value: text({ ccr: { ...GET_SESSION.ccr, session_context: { ...GET_SESSION.ccr.session_context, sources } } }) }
+    }
+    if (e.tool === 'list_sessions') return { value: text({ ccr: { data: (o.children ?? []).map(title => ({ title })) } }) }
     if (e.tool === 'create_session') return { value: text(o.create ?? { ccr: { id: CHILD_ID } }) }
     return { value: text({ ok: true }) }
   })
@@ -238,13 +260,13 @@ test('with everything pushed: handoff, new session and the previous one renamed'
   expect(r.text).toContain('New session created')
   expect(r.text).toContain(`https://claude.ai/code/${CHILD_ID}`)
   expect(m.forks).toHaveLength(1)
-  expect(m.calls.map(c => c.tool)).toEqual(['get_session', 'create_session', 'set_session_title'])
+  expect(m.calls.map(c => c.tool)).toEqual(['get_session', 'list_sessions', 'create_session', 'set_session_title'])
 
-  const create = m.calls[1]?.args ?? {}
+  const create = m.calls[2]?.args ?? {}
   expect(create.title).toBe('Follow-up mod · part 2')
   expect(create.source_revision).toBe('current-branch')
   expect(String(create.prompt)).toContain('Try the follow-up.')
-  expect(m.calls[2]?.args).toEqual({ session_id: PARENT_ID, title: 'Follow-up mod · part 1 → continued in part 2' })
+  expect(m.calls[3]?.args).toEqual({ session_id: PARENT_ID, title: 'Follow-up mod · part 1 → continued in part 2' })
 })
 
 test('with uncommitted changes nothing is created', async ($, on) => {
@@ -273,7 +295,7 @@ test('renaming can be turned off with /follow-up and stays set', async ($, on) =
   await command($, 'rename off')
   await command($, '')
 
-  expect(m.calls.map(c => c.tool)).toEqual(['get_session', 'create_session'])
+  expect(m.calls.map(c => c.tool)).toEqual(['get_session', 'list_sessions', 'create_session'])
   expect(m.store.get('options-set')).toEqual({ renamePrevious: false })
 })
 
@@ -453,4 +475,66 @@ test('status says whether the session server is reachable', async ($, on) => {
   mount(on, { local: true })
   await start($)
   expect((await command($, 'status')).text).toContain('not reachable (local session')
+})
+
+// ── 0.2.1: titles in other languages, repo checkouts, several repos ────────
+
+test('titles written by relevo or in other words are understood, and taken parts skipped', () => {
+  expect(partOf('Mod · parte 2')).toBe(2)
+  expect(partOf('Mod · Teil 3 → weiter in Teil 4')).toBe(3)
+  expect(titles('Mod · parte 1 → continúa en parte 2')).toEqual({
+    parent: 'Mod · part 1 → continued in part 2',
+    child: 'Mod · part 2',
+    part: 2,
+  })
+  expect(titles('Mod · parte 1 → continúa en parte 2', [2])).toEqual({
+    parent: 'Mod · part 1 → continued in part 3',
+    child: 'Mod · part 3',
+    part: 3,
+  })
+  expect(partsInList({ ccr: { data: [{ title: 'Mod · parte 2' }, { title: 'other' }] } })).toEqual([2])
+})
+
+test('a repository is looked for in the root, under it and beside it', () => {
+  expect(repoCandidates('/home/user', 'https://github.com/o/tests')).toEqual(['/home/user/tests', '/home/tests'])
+  expect(repoCandidates('/home/user/tests/', 'https://github.com/o/tests.git')).toEqual([
+    '/home/user/tests',
+    '/home/user/tests/tests',
+    '/home/user/tests',
+  ].filter((x, i, a) => a.indexOf(x) === i))
+})
+
+test('with the session root outside the repository, the checkout under it is the one checked', async ($, on) => {
+  const m = mount(on, { root: '/home/user', notRepos: ['/home/user'], git: { status: ' M x.ts\n' } })
+  await start($)
+  const r = await command($, '')
+  expect(r.text).toContain('Follow-up blocked')
+  expect(r.text).toContain('/home/user/project')
+  expect(m.calls.some(c => c.tool === 'create_session')).toBe(false)
+})
+
+test('when no checkout of the main repository is found, it blocks', async ($, on) => {
+  const m = mount(on, { root: '/home/user', notRepos: ['/home/user', '/home/user/project', '/home/project'] })
+  await start($)
+  const r = await command($, '')
+  expect(r.text).toContain('Could not find the checkout of owner/project')
+  expect(m.calls.some(c => c.tool === 'create_session')).toBe(false)
+})
+
+test('several repositories: the new session attaches the others itself', async ($, on) => {
+  const m = mount(on, { root: '/home/user', notRepos: ['/home/user'], repos: [REPO, 'https://github.com/owner/second'] })
+  await start($)
+  const r = await command($, '')
+  expect(r.text).toContain('attaches the others itself: owner/second')
+  const create = m.calls.find(c => c.tool === 'create_session')?.args ?? {}
+  expect(String(create.append_system_prompt)).toContain('add_repo')
+  expect(String(create.append_system_prompt)).toContain('owner/second')
+})
+
+test('a second follow-up from the same session takes the next free part', async ($, on) => {
+  const m = mount(on, { children: ['Follow-up mod · part 2'] })
+  await start($)
+  await command($, '')
+  expect(m.calls.find(c => c.tool === 'create_session')?.args.title).toBe('Follow-up mod · part 3')
+  expect(m.calls.find(c => c.tool === 'set_session_title')?.args.title).toBe('Follow-up mod · part 1 → continued in part 3')
 })
