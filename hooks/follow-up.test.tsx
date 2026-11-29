@@ -19,6 +19,7 @@ import {
   gitReasons,
   merge,
   parseCommand,
+  parseSymref,
   pickRemoteBranch,
   sameBranch,
   partOf,
@@ -51,7 +52,9 @@ const GET_SESSION = {
 
 const text = (x: unknown) => ({ content: [{ type: 'text' as const, text: JSON.stringify(x) }], isError: false })
 
-type Git = Partial<Record<'status' | 'branch' | 'upstream' | 'ahead' | 'stash' | 'contains' | 'lsRemote', string | null>>
+type Git = Partial<
+  Record<'status' | 'branch' | 'upstream' | 'ahead' | 'stash' | 'contains' | 'lsRemote' | 'symref' | 'head' | 'ancestor', string | null>
+>
 
 const CLEAN: Git = { status: '', branch: 'current-branch', upstream: 'origin/current-branch', ahead: '0', stash: '' }
 
@@ -69,6 +72,11 @@ const gitAnswer = (argv: readonly string[], g: Git) => {
   if (a.startsWith('rev-list')) return ok(`${g.ahead}\n`)
   if (a === 'stash list') return ok(g.stash)
   if (a.startsWith('branch -r --contains HEAD')) return ok(g.contains ?? '')
+  if (a === 'ls-remote --symref origin HEAD') return ok(g.symref ?? '')
+  if (a === 'rev-parse HEAD') return ok(`${g.head ?? 'f00d'}\n`)
+  if (a === 'rev-parse --is-shallow-repository') return ok('false\n')
+  if (a.startsWith('fetch')) return ok('')
+  if (a.startsWith('merge-base --is-ancestor')) return g.ancestor === 'yes' ? ok('') : { exitCode: 1, stdout: '', stderr: '', isStdoutTruncated: false, isStderrTruncated: false }
   if (a.startsWith('ls-remote')) {
     return g.lsRemote === 'missing'
       ? { exitCode: 2, stdout: '', stderr: '', isStdoutTruncated: false, isStderrTruncated: false }
@@ -813,4 +821,40 @@ test('other messages pass through untouched', async ($, on) => {
   await start($)
   const got = await $.session.receive({ origin: { kind: 'peer-send-message' }, text: 'just a note' } as never)
   expect('consumed' in got).toBe(false)
+})
+
+// ── 0.3.1: a cloud clone keeps no remote-tracking branches ──────────────────
+
+const SYMREF = 'ref: refs/heads/main\tHEAD\nabc1234def\tHEAD\n'
+
+test('the default branch and its commit are read from ls-remote --symref', () => {
+  expect(parseSymref(SYMREF)).toEqual({ branch: 'main', sha: 'abc1234def' })
+  expect(parseSymref('')).toBeUndefined()
+})
+
+test('a fresh cloud branch at the tip of main goes on, starting from main', async ($, on) => {
+  const m = mount(on, { git: { branch: 'claude/x', upstream: null, contains: '', symref: SYMREF, head: 'abc1234def' } })
+  await start($)
+  expect((await command($, '')).text).toContain('New session created')
+  const create = m.calls.find(c => c.tool === 'create_session')?.args ?? {}
+  expect(create.source_revision).toBe('main')
+  expect(create.outcome_branch).toBe('claude/x')
+})
+
+test('when main has moved on, a branch it still holds goes on too', async ($, on) => {
+  const m = mount(on, {
+    git: { branch: 'claude/x', upstream: null, contains: '', symref: SYMREF, head: 'older00', ancestor: 'yes' },
+  })
+  await start($)
+  expect((await command($, '')).text).toContain('New session created')
+  expect(m.calls.find(c => c.tool === 'create_session')?.args.source_revision).toBe('main')
+})
+
+test('a cloud branch with commits main does not hold blocks', async ($, on) => {
+  const m = mount(on, {
+    git: { branch: 'claude/x', upstream: null, contains: '', symref: SYMREF, head: 'mine000', ancestor: 'no' },
+  })
+  await start($)
+  expect((await command($, '')).text).toContain('is not pushed')
+  expect(m.calls.some(c => c.tool === 'create_session')).toBe(false)
 })

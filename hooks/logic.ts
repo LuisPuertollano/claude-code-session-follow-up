@@ -266,6 +266,13 @@ export type GitState = {
 export const sameBranch = (tracked: string, branch: string): boolean =>
   tracked.replace(/^[^/]+\//, '') === branch
 
+/** The default branch and its commit, from `git ls-remote --symref origin HEAD`. */
+export const parseSymref = (out: string): { branch: string; sha: string } | undefined => {
+  const branch = out.match(/^ref:\s+refs\/heads\/(\S+)\s+HEAD\s*$/m)?.[1]
+  const sha = out.match(/^([0-9a-f]{7,64})\s+HEAD\s*$/m)?.[1]
+  return branch && sha ? { branch, sha } : undefined
+}
+
 /** The remote branch to start from, out of `git branch -r --contains HEAD` lines: main or master first. */
 export const pickRemoteBranch = (lines: readonly string[]): string | undefined => {
   const names = lines

@@ -32,6 +32,7 @@ import {
   optionsMenu,
   partsInList,
   parseCommand,
+  parseSymref,
   pickRemoteBranch,
   sameBranch,
   readSession,
@@ -133,11 +134,30 @@ async function readGit($: E, folder: string): Promise<GitState | undefined> {
       upstream: tracks ? tracked : undefined,
       ahead: ahead?.exitCode === 0 ? Number(ahead.stdout.trim()) || 0 : 0,
       stash: stash.stdout.split('\n').filter(l => l.trim()).length,
-      onRemote: holders?.exitCode === 0 ? pickRemoteBranch(holders.stdout.split('\n')) : undefined,
+      onRemote:
+        (holders?.exitCode === 0 ? pickRemoteBranch(holders.stdout.split('\n')) : undefined) ??
+        (tracks ? undefined : await remoteHolder($, folder)),
     }
   } catch {
     return undefined
   }
+}
+
+/**
+ * Asks GitHub whether its default branch already holds HEAD. A cloud session's
+ * clone keeps no remote-tracking branches, so `branch -r --contains` finds none.
+ */
+async function remoteHolder($: E, folder: string): Promise<string | undefined> {
+  const sym = await git($, folder, ['ls-remote', '--symref', 'origin', 'HEAD'])
+  const remote = sym.exitCode === 0 ? parseSymref(sym.stdout) : undefined
+  if (!remote) return undefined
+  const head = (await git($, folder, ['rev-parse', 'HEAD'])).stdout.trim()
+  if (head === remote.sha) return remote.branch
+  const shallow = (await git($, folder, ['rev-parse', '--is-shallow-repository'])).stdout.trim() === 'true'
+  const fetched = await git($, folder, ['fetch', '--quiet', ...(shallow ? ['--depth=200'] : []), 'origin', remote.branch])
+  if (fetched.exitCode !== 0) return undefined
+  const held = await git($, folder, ['merge-base', '--is-ancestor', 'HEAD', 'FETCH_HEAD'])
+  return held.exitCode === 0 ? remote.branch : undefined
 }
 
 async function checkGit(
