@@ -256,3 +256,7 @@ request.
 
 Each change that reaches `main` bumps `version` in `plugin.json` and adds a line
 to [CHANGELOG.md](CHANGELOG.md).
+
+## License
+
+[MIT](LICENSE)
