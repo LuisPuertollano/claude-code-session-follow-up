@@ -296,12 +296,15 @@ this way stays on that computer: it does not reach cloud sessions.
 | Tests with the simulated engine (`claude plugin test`): 53 cases | ✅ pass, also in CI |
 | Real end-to-end follow-up from a cloud session | ✅ works (tested as `relevo`, the Spanish predecessor of this mod) |
 | The “New session” button blocks on a branch not on GitHub, in the desktop app | ✅ checked (0.2.2); 0.2.3 lets a fresh branch with nothing of its own through |
-| The “New session” button end to end in the desktop app, cloud session, 0.2.3 | ⚠️ “Chat session · part 2” was created and the previous one renamed, but the new session could not start: its branch was not on GitHub. Fixed in 0.2.4; to check again |
+| The “New session” button end to end in the desktop app, cloud session, 0.2.3 | ⚠️ “Chat session · part 2” was created and the previous one renamed, but the new session could not start: its branch was not on GitHub. Fixed in 0.2.4 and 0.3.1 |
+| The “New session” button end to end in the desktop app, cloud session, 0.3.1 | ✅ part 2 created, started and received the handoff; part 1 renamed “… → continued in part 2”; the band links to part 2 (29-11-2026) |
+| A fresh branch not yet on GitHub, with nothing of its own (0.3.1) | ✅ the new session cloned the default branch at the same commit and keeps the branch as its outcome branch |
+| A branch with commits of its own that are not on the default branch | ⏳ not checked in a real session since 0.3.1 |
 | Same environment, repository, branch and tags; nested in the same sidebar section; previous session renamed; new session sums up and waits | ✅ checked with `get_session` |
 | Band and panel in the Claude desktop app on a cloud session | ✅ drawn, with the dropdowns (29-11-2026) |
 | Band and panel in one older cloud session started from the mobile app | ❌ no app connected; cause not confirmed |
 | Threshold warning as a note to Claude | ⏳ tested with the simulated engine only |
-| Every part created by the first session of the chain (0.3.0) | ⏳ tested with the simulated engine only, from both ends |
+| Every part created by the first session of the chain (0.3.0) | ✅ part 2 nested under the first session, with its parent and root tags, in a real session (29-11-2026); parts 3 and later tested with the simulated engine only |
 | Sessions on your own computer: background session with `claude --bg` | ⏳ tested with the simulated engine only (0.2.0) |
 | Synced through the claude.ai account into cloud and terminal sessions | ⏳ documented; to check after adding the marketplace |
 | Mobile app | ⚠️ not verified |
