@@ -3,6 +3,17 @@
 Every change that reaches `main` bumps `version` in `.claude-plugin/plugin.json`
 and gets a line here, so installs with auto-update pick it up.
 
+## 0.2.4
+
+- Fix: a session branch made from `origin/main` tracks `origin/main`, so 0.2.3
+  took it as pushed and asked the new session to clone a branch GitHub did not
+  have; the new session failed to start (“The requested branch or commit was
+  not found”). A branch now counts as pushed only when it tracks the same
+  branch on the remote; otherwise it is a fresh branch (starts from the remote
+  branch that holds it) or unpushed work (blocks).
+- Before creating the new session, the branch it will clone is checked on
+  GitHub with `git ls-remote`; if it is not there, the follow-up blocks.
+
 ## 0.2.3
 
 Fixes from the first press of the button in the desktop app:
