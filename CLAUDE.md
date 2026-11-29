@@ -17,8 +17,10 @@ auto-update, so `main` must always pass its checks.
 
 - Run `claude plugin validate .` and `claude plugin test .` before pushing;
   neither needs credentials.
-- Bump `version` in `.claude-plugin/plugin.json` and add a line to
-  `CHANGELOG.md`, so auto-update picks the change up.
+- When the change touches the plugin itself (`hooks/`, `types/`,
+  `.claude-plugin/`), bump `version` in `.claude-plugin/plugin.json` and add a
+  line to `CHANGELOG.md`, so auto-update picks it up. Documentation-only changes
+  keep the version.
 - Keep the README's "Verification status" honest: mark what was only tested
   with the simulated engine, and what was checked in a real session.
 - Every function that takes `$` is declared at the top level of
