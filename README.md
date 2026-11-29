@@ -120,6 +120,26 @@ are drawn as rows of buttons.
 > Everything works through the command anyway. `/follow-up status` tells you
 > which apps are connected and which asked to draw the band.
 
+## Sessions on your own computer (experimental)
+
+On a local session (terminal, desktop app, Remote Control) there is no session
+server, so the follow-up:
+
+1. writes the handoff the same way;
+2. starts the new session **in the background, in the same folder**, with
+   `claude --bg --name "<title> · part N"`, the handoff as its first message,
+   and the path of this session's transcript in its system prompt, so it can
+   search it when the handoff misses a detail;
+3. renames this session with `/rename` right after.
+
+Since both sessions share the folder, nothing has to be pushed first: the git
+checks only apply to cloud sessions. Open the new session with
+`claude attach <id>` (printed by the follow-up) or from `claude agents`.
+
+Not verified yet: whether such a background session shows in the desktop
+app's or claude.ai's session list. If your PATH resolves a different Claude
+Code install than the one you use, set the `claude_command` option.
+
 ## The three modes
 
 | Mode | Command and button | Warning at the threshold | Vetoes automatic compaction |
@@ -154,12 +174,43 @@ field and is kept in the mod's store (`$.store`).
 | `rename_previous` | on / off | on | Appends “→ continued in part N” to the previous session's title. |
 | `handoff_effort` | `session`, `low`, `medium`, `high` | `session` | How hard the model thinks while writing the handoff. `session` makes the best use of the prompt cache; another level may rewrite the cache for the whole conversation once, which costs more. |
 | `new_session_start` | `wait`, `continue` | `wait` | `wait`: the new session sums up and waits. `continue`: it carries on with the next steps. |
-| `block_on_stash` | on / off | on | Treats a `git stash` as unpushed work. |
+| `block_on_stash` | on / off | on | Treats a `git stash` as unpushed work (cloud sessions). |
+| `claude_command` | a command | `claude` | Command that starts Claude Code, for the new session on a local computer. Plugin configuration only. |
 
 ## Install
 
 This repository is a plugin marketplace (`session-follow-up`) holding one
-plugin, `follow-up`.
+plugin, `follow-up`. Pick **one** of the two ways below for a given computer,
+so the plugin does not load twice.
+
+### Recommended: add it to your claude.ai account (every session)
+
+Plugins saved to your claude.ai account reach your sessions without installing
+them again ([docs](https://claude.com/docs/plugins/overview)):
+
+1. Open **[Customize → Plugins](https://claude.ai/customize/plugins)** in
+   claude.ai or the Claude desktop app.
+2. **Add → Add marketplace** and enter
+   `LuisPuertollano/claude-code-session-follow-up`.
+3. Turn on **Sync automatically** for it, so every new version pushed to
+   `main` reaches your account.
+4. Add the `follow-up` plugin from it.
+
+Where it loads, per the
+[docs](https://code.claude.com/docs/en/plugins/loading):
+
+| Where | Synced plugins load? |
+|---|---|
+| Cloud sessions (claude.ai/code, apps) | ✅ when the session starts |
+| Terminal sessions signed in with your claude.ai account | ✅ synced in the background at each start (`/reload-plugins` or a restart to load it in a running session) |
+| Desktop-app local sessions and Remote Control | not documented; they run the local CLI, so most likely yes |
+
+Synced plugins do not load when the credential comes from
+`ANTHROPIC_AUTH_TOKEN`, `CLAUDE_CODE_OAUTH_TOKEN` or `apiKeyHelper`, when
+`CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC` is set, in `--bare` or
+`--safe-mode`, or when `syncClaudeAiPlugins` is `false`.
+
+### Alternative: install it on one computer
 
 At the prompt of a terminal session:
 
@@ -173,38 +224,21 @@ From a shell:
 claude plugin install follow-up --marketplace LuisPuertollano/claude-code-session-follow-up
 ```
 
-In the desktop app, where `/plugin` does not run: **+** next to the prompt box
-→ **Plugins** → **Add marketplace** with
-`LuisPuertollano/claude-code-session-follow-up` → **Add plugin** → `follow-up`.
-
-### Keep it up to date
-
 Auto-update is **off by default** for marketplaces other than the official
-ones. Turn it on once per machine: `/plugin` → **Marketplaces** →
-`session-follow-up` → enable auto-update. Claude Code then checks within ten
-minutes of your first message and loads new versions at the next launch
-([docs](https://code.claude.com/docs/en/plugins/install)).
-
-### In cloud sessions
-
-According to the [docs](https://code.claude.com/docs/en/cloud-environments),
-plugins enabled only in your user settings do not carry over to a cloud
-session, and in an Anthropic-hosted environment the marketplaces a repository
-declares in `.claude/settings.json` are not added. So, for now:
-
-- **For one session:** install it inside that session with the lines above.
-  It lasts as long as the session's container.
-- **For all your sessions:** save it to your claude.ai account as a plugin file
-  (`follow-up.plugin`, a zip of this folder): open it in the app, press
-  **Save plugin**, then **Continue**. Not yet verified to load in cloud sessions.
+ones. Turn it on once: `/plugin` → **Marketplaces** → `session-follow-up` →
+enable auto-update. Claude Code then checks within ten minutes of your first
+message and loads new versions at the next launch
+([docs](https://code.claude.com/docs/en/plugins/install)). A plugin installed
+this way stays on that computer: it does not reach cloud sessions.
 
 ## Requirements and limits
 
-- **Cloud sessions only, for now.** The follow-up uses the tools of the
-  `claude-code-remote` server (`get_session`, `create_session`,
-  `set_session_title`, `list_events`), which cloud sessions have. In a session
-  without them, it says it cannot reach the server and does nothing. Sessions
-  on your own computer are the next thing to support.
+- **Two ways to create the new session.** In a cloud session the follow-up
+  uses the tools of the `claude-code-remote` server (`get_session`,
+  `create_session`, `set_session_title`, `list_events`). Where that server is
+  not reachable — a session on your own computer — it starts the new session
+  with `claude --bg` in the same folder (see below). `/follow-up status` says
+  which way this session uses.
 - **One repository.** `create_session` takes a single `source_url`. If the
   session had several, the new one gets only the first, and the follow-up says
   so.
@@ -226,12 +260,13 @@ declares in `.claude/settings.json` are not added. So, for now:
 | What | Status |
 |---|---|
 | Types (`tsc`) and `claude plugin validate` | ✅ pass |
-| Tests with the simulated engine (`claude plugin test`): 21 cases | ✅ pass, also in CI |
+| Tests with the simulated engine (`claude plugin test`): 24 cases | ✅ pass, also in CI |
 | Real end-to-end follow-up from a cloud session | ✅ works (tested as `relevo`, the Spanish predecessor of this mod) |
 | Same environment, repository, branch and tags; nested in the same sidebar section; previous session renamed; new session sums up and waits | ✅ checked with `get_session` |
 | Band and panel in the claude.ai app on a cloud session | ❌ not drawn: no app connected to the session |
 | Threshold warning as a note to Claude | ⏳ tested with the simulated engine only |
-| Sessions on your own computer (Remote Control) | ⏳ not supported yet |
+| Sessions on your own computer: background session with `claude --bg` | ⏳ tested with the simulated engine only (0.2.0) |
+| Synced through the claude.ai account into cloud and terminal sessions | ⏳ documented; to check after adding the marketplace |
 | Mobile app | ⚠️ not verified |
 
 ## Development

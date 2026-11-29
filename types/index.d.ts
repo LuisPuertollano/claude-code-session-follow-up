@@ -9,9 +9,11 @@ export type Options = {
   handoffEffort: Effort
   newSessionStart: Start
   blockOnStash: boolean
+  claudeCommand: string
 }
 
-export type Child = { id: string; title: string; url: string }
+/** `url` only for a cloud session; a local one is opened with `claude attach <id>`. */
+export type Child = { id: string; title: string; url?: string; local?: boolean }
 
 export type Phase =
   | { kind: 'idle' }
