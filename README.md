@@ -91,7 +91,7 @@ created it.
 | Command | What it does |
 |---|---|
 | `/follow-up` | Starts the follow-up now. |
-| `/follow-up options` | Opens the panel. |
+| `/follow-up options` | Opens the panel; where no app draws it, answers the same options as a text menu with the command for each value. |
 | `/follow-up status` | Context, state, options, and connected apps (diagnostics). |
 | `/follow-up mode manual\|warn\|intercept` | Sets the mode. |
 | `/follow-up threshold 50\|60\|70\|75\|80\|85\|90` | Sets the warning threshold. |
@@ -260,7 +260,7 @@ this way stays on that computer: it does not reach cloud sessions.
 | What | Status |
 |---|---|
 | Types (`tsc`) and `claude plugin validate` | ✅ pass |
-| Tests with the simulated engine (`claude plugin test`): 30 cases | ✅ pass, also in CI |
+| Tests with the simulated engine (`claude plugin test`): 31 cases | ✅ pass, also in CI |
 | Real end-to-end follow-up from a cloud session | ✅ works (tested as `relevo`, the Spanish predecessor of this mod) |
 | Same environment, repository, branch and tags; nested in the same sidebar section; previous session renamed; new session sums up and waits | ✅ checked with `get_session` |
 | Band and panel in the claude.ai app on a cloud session | ❌ not drawn: no app connected to the session |

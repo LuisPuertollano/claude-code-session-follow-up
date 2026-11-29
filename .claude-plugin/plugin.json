@@ -1,6 +1,6 @@
 {
   "name": "follow-up",
-  "version": "0.2.1",
+  "version": "0.2.2",
   "description": "Continue in a fresh Claude Code session without compacting the current one: same environment, repository and branch, an automatic handoff, and a link between both.",
   "author": {
     "name": "LuisPuertollano",

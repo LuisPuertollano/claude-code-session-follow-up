@@ -3,6 +3,12 @@
 Every change that reaches `main` bumps `version` in `.claude-plugin/plugin.json`
 and gets a line here, so installs with auto-update pick it up.
 
+## 0.2.2
+
+- `/follow-up options` answers the options as a text menu, with each value and
+  the command that sets it, where no app draws the panel (cloud sessions in the
+  claude.ai apps).
+
 ## 0.2.1
 
 Fixes found in the first real run of 0.2.0:
