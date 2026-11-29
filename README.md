@@ -239,9 +239,9 @@ this way stays on that computer: it does not reach cloud sessions.
   not reachable — a session on your own computer — it starts the new session
   with `claude --bg` in the same folder (see below). `/follow-up status` says
   which way this session uses.
-- **One repository.** `create_session` takes a single `source_url`. If the
-  session had several, the new one gets only the first, and the follow-up says
-  so.
+- **Several repositories.** `create_session` takes a single `source_url`, so
+  the new session starts with the first repository and is told to attach the
+  others itself with `add_repo`.
 - **The effort level is not copied** to the new session: `create_session`
   refuses it in some contexts, and that failure would stop the follow-up. The
   model and the permission mode are inherited.
@@ -260,7 +260,7 @@ this way stays on that computer: it does not reach cloud sessions.
 | What | Status |
 |---|---|
 | Types (`tsc`) and `claude plugin validate` | ✅ pass |
-| Tests with the simulated engine (`claude plugin test`): 24 cases | ✅ pass, also in CI |
+| Tests with the simulated engine (`claude plugin test`): 30 cases | ✅ pass, also in CI |
 | Real end-to-end follow-up from a cloud session | ✅ works (tested as `relevo`, the Spanish predecessor of this mod) |
 | Same environment, repository, branch and tags; nested in the same sidebar section; previous session renamed; new session sums up and waits | ✅ checked with `get_session` |
 | Band and panel in the claude.ai app on a cloud session | ❌ not drawn: no app connected to the session |
