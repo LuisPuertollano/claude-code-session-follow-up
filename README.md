@@ -113,12 +113,15 @@ follow-up · context 42 %   [ New session ]  [ Options ]
 a dropdown for the mode and one for each other option. On mobile the dropdowns
 are drawn as rows of buttons.
 
-> **Not every app draws them.** In a test with a cloud session opened from the
-> claude.ai app, no app was connected to the session (`/follow-up status` →
-> “Connected apps: none”), so neither the band nor the panel showed, while
-> another mod did draw in a session running on the user's own computer.
-> Everything works through the command anyway. `/follow-up status` tells you
-> which apps are connected and which asked to draw the band.
+Checked in the Claude desktop app on a cloud session: the band and the panel
+with its dropdowns are drawn (29-11-2026).
+
+> **If you do not see them:** one older cloud session, started from the mobile
+> app and with the plugin installed while it was already running, never had an
+> app connected (`/follow-up status` → “Connected apps: none”), so nothing was
+> drawn there. Restarting Claude Code, or a new session, loads the plugin from
+> the start. Everything also works through the command, and `/follow-up
+> options` answers the options as a text menu where no app draws the panel.
 
 ## Sessions on your own computer (experimental)
 
@@ -263,7 +266,8 @@ this way stays on that computer: it does not reach cloud sessions.
 | Tests with the simulated engine (`claude plugin test`): 31 cases | ✅ pass, also in CI |
 | Real end-to-end follow-up from a cloud session | ✅ works (tested as `relevo`, the Spanish predecessor of this mod) |
 | Same environment, repository, branch and tags; nested in the same sidebar section; previous session renamed; new session sums up and waits | ✅ checked with `get_session` |
-| Band and panel in the claude.ai app on a cloud session | ❌ not drawn: no app connected to the session |
+| Band and panel in the Claude desktop app on a cloud session | ✅ drawn, with the dropdowns (29-11-2026) |
+| Band and panel in one older cloud session started from the mobile app | ❌ no app connected; cause not confirmed |
 | Threshold warning as a note to Claude | ⏳ tested with the simulated engine only |
 | Sessions on your own computer: background session with `claude --bg` | ⏳ tested with the simulated engine only (0.2.0) |
 | Synced through the claude.ai account into cloud and terminal sessions | ⏳ documented; to check after adding the marketplace |
