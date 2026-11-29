@@ -3,6 +3,15 @@
 Every change that reaches `main` bumps `version` in `.claude-plugin/plugin.json`
 and gets a line here, so installs with auto-update pick it up.
 
+## 0.3.1
+
+- Fix: a fresh cloud session was still blocked (“branch … is not pushed”). Its
+  clone keeps no remote-tracking branches, so `git branch -r --contains HEAD`
+  found nothing. When that finds nothing, the mod now asks GitHub: it reads the
+  default branch and its commit with `git ls-remote --symref origin HEAD`; if
+  HEAD is that commit, or (after fetching it) an ancestor of it, nothing is
+  unpushed and the new session starts from the default branch.
+
 ## 0.3.0
 
 - Every part of a chain is now created by its first session, so they all sit
