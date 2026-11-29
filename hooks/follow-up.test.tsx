@@ -13,6 +13,7 @@ import {
   gitReasons,
   merge,
   parseCommand,
+  pickRemoteBranch,
   partOf,
   partsInList,
   repoCandidates,
@@ -43,7 +44,7 @@ const GET_SESSION = {
 
 const text = (x: unknown) => ({ content: [{ type: 'text' as const, text: JSON.stringify(x) }], isError: false })
 
-type Git = Partial<Record<'status' | 'branch' | 'upstream' | 'ahead' | 'stash', string | null>>
+type Git = Partial<Record<'status' | 'branch' | 'upstream' | 'ahead' | 'stash' | 'contains', string | null>>
 
 const CLEAN: Git = { status: '', branch: 'current-branch', upstream: 'origin/current-branch', ahead: '0', stash: '' }
 
@@ -60,6 +61,7 @@ const gitAnswer = (argv: readonly string[], g: Git) => {
   if (a.includes('@{u}') && a.startsWith('rev-parse')) return ok(g.upstream === null ? null : `${g.upstream}\n`)
   if (a.startsWith('rev-list')) return ok(`${g.ahead}\n`)
   if (a === 'stash list') return ok(g.stash)
+  if (a.startsWith('branch -r --contains HEAD')) return ok(g.contains ?? '')
   return ok('')
 }
 
@@ -548,4 +550,52 @@ test('a second follow-up from the same session takes the next free part', async 
   await command($, '')
   expect(m.calls.find(c => c.tool === 'create_session')?.args.title).toBe('Follow-up mod · part 3')
   expect(m.calls.find(c => c.tool === 'set_session_title')?.args.title).toBe('Follow-up mod · part 1 → continued in part 3')
+})
+
+// ── 0.2.3: a fresh session branch with nothing of its own ───────────────────
+
+test('the remote branch to start from: main or master first, no HEAD pointer', () => {
+  expect(pickRemoteBranch(['origin/feature', 'origin/main', 'origin/HEAD'])).toBe('main')
+  expect(pickRemoteBranch(['  origin/master', 'origin/x'])).toBe('master')
+  expect(pickRemoteBranch(['origin/only'])).toBe('only')
+  expect(pickRemoteBranch(['', 'origin/HEAD'])).toBeUndefined()
+})
+
+test('a branch not on the remote but already held by one is not unpushed work', () => {
+  const g = {
+    folder: 'project',
+    isRepo: true,
+    porcelain: '',
+    branch: 'claude/fresh',
+    upstream: undefined,
+    ahead: 0,
+    stash: 0,
+  }
+  expect(gitReasons({ ...g, onRemote: 'main' }, true)).toEqual([])
+  expect(gitReasons(g, true)[0]).toContain('is not pushed')
+})
+
+test('a fresh session branch starts the new session from the remote branch and keeps its name', async ($, on) => {
+  const m = mount(on, { git: { branch: 'claude/fresh', upstream: null, contains: 'origin/HEAD\norigin/main\n' } })
+  await start($)
+  const r = await command($, '')
+  expect(r.text).toContain('New session created')
+  const create = m.calls.find(c => c.tool === 'create_session')?.args ?? {}
+  expect(create.source_revision).toBe('main')
+  expect(create.outcome_branch).toBe('claude/fresh')
+})
+
+test('a branch with commits no remote branch holds still blocks', async ($, on) => {
+  const m = mount(on, { git: { branch: 'claude/work', upstream: null, contains: '' } })
+  await start($)
+  const r = await command($, '')
+  expect(r.text).toContain('is not pushed')
+  expect(m.calls.some(c => c.tool === 'create_session')).toBe(false)
+})
+
+test('toasts do not repeat the plugin name the app already shows', async ($, on) => {
+  const m = mount(on, { git: { status: ' M x.ts\n' } })
+  await start($)
+  await command($, '')
+  expect(m.toasts.some(t => t.startsWith('follow-up:'))).toBe(false)
 })

@@ -3,6 +3,17 @@
 Every change that reaches `main` bumps `version` in `.claude-plugin/plugin.json`
 and gets a line here, so installs with auto-update pick it up.
 
+## 0.2.3
+
+Fixes from the first press of the button in the desktop app:
+
+- A session branch that is not on the remote yet but has no commits of its own
+  (a remote branch already holds its HEAD, as with a fresh cloud session) no
+  longer blocks: the new session starts from that remote branch (main or
+  master first) and keeps working under the same branch name. A branch with
+  commits no remote branch holds still blocks.
+- Toasts no longer repeat “follow-up:”, which the app already shows.
+
 ## 0.2.2
 
 - `/follow-up options` answers the options as a text menu, with each value and

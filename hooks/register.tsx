@@ -26,6 +26,7 @@ import {
   optionsMenu,
   partsInList,
   parseCommand,
+  pickRemoteBranch,
   readSession,
   repoCandidates,
   repoSlug,
@@ -108,6 +109,9 @@ async function readGit($: E, folder: string): Promise<GitState | undefined> {
     const stash = await git($, folder, ['stash', 'list'])
     const tracks = upstream.exitCode === 0 && upstream.stdout.trim() !== ''
     const ahead = tracks ? await git($, folder, ['rev-list', '--count', '@{u}..HEAD']) : undefined
+    const holders = tracks
+      ? undefined
+      : await git($, folder, ['branch', '-r', '--contains', 'HEAD', '--format=%(refname:short)'])
     return {
       folder,
       isRepo: true,
@@ -116,6 +120,7 @@ async function readGit($: E, folder: string): Promise<GitState | undefined> {
       upstream: tracks ? upstream.stdout.trim() : undefined,
       ahead: ahead?.exitCode === 0 ? Number(ahead.stdout.trim()) || 0 : 0,
       stash: stash.stdout.split('\n').filter(l => l.trim()).length,
+      onRemote: holders?.exitCode === 0 ? pickRemoteBranch(holders.stdout.split('\n')) : undefined,
     }
   } catch {
     return undefined
@@ -126,11 +131,12 @@ async function checkGit(
   $: E,
   parent: CurrentSession,
   o: Options,
-): Promise<{ reasons: string[]; branch?: string; notes: string[] }> {
+): Promise<{ reasons: string[]; branch?: string; sourceBranch?: string; notes: string[] }> {
   const root = noTrailingSlash(await $.session.root())
   const reasons: string[] = []
   const notes: string[] = []
   let branch: string | undefined
+  let sourceBranch: string | undefined
 
   if (parent.repos.length === 0) {
     const g = await readGit($, root)
@@ -154,9 +160,12 @@ async function checkGit(
       continue
     }
     reasons.push(...gitReasons(found, o.blockOnStash))
-    if (i === 0 && found.branch && found.branch !== 'HEAD') branch = found.branch
+    if (i === 0 && found.branch && found.branch !== 'HEAD') {
+      branch = found.branch
+      if (!found.upstream && found.onRemote) sourceBranch = found.onRemote
+    }
   }
-  return { reasons, branch, notes }
+  return { reasons, branch, sourceBranch, notes }
 }
 
 /** Part numbers already used by this session's follow-ups, so a new one does not repeat them. */
@@ -173,7 +182,7 @@ async function takenParts($: E): Promise<number[]> {
 
 async function fail($: E, message: string): Promise<string> {
   await setPhase($, { kind: 'error', message })
-  $.ui.toast(`follow-up: ${message}`)
+  $.ui.toast(message)
   return `No new session was created. ${message}`
 }
 
@@ -182,7 +191,7 @@ async function followUp($: E, base: Options): Promise<string> {
   if (RUNNING.includes(now.kind)) return 'A follow-up is already running.'
   if (await read($, working)) {
     const m = 'Wait for the current turn to finish: the handoff has to see the whole conversation.'
-    $.ui.toast(`follow-up: ${m}`)
+    $.ui.toast(m)
     return m
   }
 
@@ -209,14 +218,18 @@ async function followUp($: E, base: Options): Promise<string> {
     }
     if (checked.reasons.length > 0) {
       await setPhase($, { kind: 'blocked', reasons: checked.reasons })
-      $.ui.toast('follow-up: blocked, there is unpushed work. Push it and try again.')
+      $.ui.toast('Blocked: there is unpushed work. Push it and try again.')
       return [
         'Follow-up blocked: the new session starts from a clean clone and would not see this:',
         ...checked.reasons.map(r => `- ${r}`),
         'Commit and push (or discard the changes) and try again.',
       ].join('\n')
     }
-    const parent: CurrentSession = { ...read_, branch: checked.branch ?? read_.branch }
+    const parent: CurrentSession = {
+      ...read_,
+      branch: checked.branch ?? read_.branch,
+      sourceBranch: checked.sourceBranch,
+    }
 
     // 3. The handoff: a side question about this conversation that leaves it untouched.
     await setPhase($, { kind: 'writing' })
@@ -370,7 +383,7 @@ async function readContext($: E): Promise<number | null> {
 async function warnThreshold($: E, p: number): Promise<void> {
   const surfaces = await $.session.surfaces()
   if (surfaces.length > 0) {
-    $.ui.toast(`follow-up: context at ${p} %. Press “New session” or type /follow-up to continue without compacting this one.`)
+    $.ui.toast(`Context at ${p} %. Press “New session” or type /follow-up to continue without compacting this one.`)
     return
   }
   try {
@@ -443,7 +456,7 @@ export const register: Register = (on, opts) => {
     if (o.mode !== 'intercept') return next(e)
     if (e.trigger === 'auto') {
       await update($, vetoed, () => true)
-      $.ui.toast('follow-up: automatic compaction vetoed. Press “New session” to continue with a fresh context.')
+      $.ui.toast('Automatic compaction vetoed. Press “New session” to continue with a fresh context.')
     }
     return { skip: 'follow-up (intercept mode): not compacting. Use “New session” or /follow-up to continue in a new session.' }
   })

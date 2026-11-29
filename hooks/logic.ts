@@ -158,6 +158,8 @@ export type CurrentSession = {
   branch?: string
   unpushed: boolean
   tags: string[]
+  /** Remote branch the new session clones when `branch` itself is not on the remote yet. */
+  sourceBranch?: string
 }
 
 const obj = (x: unknown): Record<string, unknown> =>
@@ -238,6 +240,21 @@ export type GitState = {
   /** Local commits the remote branch does not have. */
   ahead: number
   stash: number
+  /**
+   * With no upstream: a remote branch that already holds HEAD (without the
+   * remote's name), so nothing would be lost. A fresh session branch with no
+   * commits of its own is the usual case.
+   */
+  onRemote?: string
+}
+
+/** The remote branch to start from, out of `git branch -r --contains HEAD` lines: main or master first. */
+export const pickRemoteBranch = (lines: readonly string[]): string | undefined => {
+  const names = lines
+    .map(l => l.trim())
+    .filter(l => l && !l.endsWith('/HEAD') && !l.includes(' -> '))
+    .map(l => l.replace(/^[^/]+\//, ''))
+  return names.find(n => n === 'main') ?? names.find(n => n === 'master') ?? names[0]
 }
 
 export const gitReasons = (g: GitState, blockOnStash: boolean): string[] => {
@@ -252,7 +269,7 @@ export const gitReasons = (g: GitState, blockOnStash: boolean): string[] => {
   if (g.branch === 'HEAD' || g.branch === '') {
     reasons.push(`${g.folder}: detached HEAD; the new session would not know which branch to continue on.`)
   } else if (!g.upstream) {
-    reasons.push(`${g.folder}: branch “${g.branch}” is not pushed (it tracks no remote branch).`)
+    if (!g.onRemote) reasons.push(`${g.folder}: branch “${g.branch}” is not pushed (it tracks no remote branch).`)
   } else if (g.ahead > 0) {
     reasons.push(`${g.folder}: ${g.ahead} commit(s) on “${g.branch}” not pushed to ${g.upstream}.`)
   }
@@ -396,7 +413,7 @@ export const createArgs = (d: ChildData, title: string): Record<string, unknown>
   if (repo) {
     args.source_url = repo
     if (d.parent.branch) {
-      args.source_revision = d.parent.branch
+      args.source_revision = d.parent.sourceBranch ?? d.parent.branch
       args.outcome_branch = d.parent.branch
     }
   }
