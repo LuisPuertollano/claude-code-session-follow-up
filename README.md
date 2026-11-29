@@ -268,6 +268,7 @@ this way stays on that computer: it does not reach cloud sessions.
 | Tests with the simulated engine (`claude plugin test`): 36 cases | ✅ pass, also in CI |
 | Real end-to-end follow-up from a cloud session | ✅ works (tested as `relevo`, the Spanish predecessor of this mod) |
 | The “New session” button blocks on a branch not on GitHub, in the desktop app | ✅ checked (0.2.2); 0.2.3 lets a fresh branch with nothing of its own through |
+| The “New session” button end to end in the desktop app, cloud session, 0.2.3 | ✅ “Chat session · part 2” created from a fresh branch; the previous one renamed “… · part 1 → continued in part 2” (29-11-2026) |
 | Same environment, repository, branch and tags; nested in the same sidebar section; previous session renamed; new session sums up and waits | ✅ checked with `get_session` |
 | Band and panel in the Claude desktop app on a cloud session | ✅ drawn, with the dropdowns (29-11-2026) |
 | Band and panel in one older cloud session started from the mobile app | ❌ no app connected; cause not confirmed |
