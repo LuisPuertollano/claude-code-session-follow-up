@@ -53,7 +53,9 @@ flowchart TD
    - files with uncommitted changes,
    - new files not added to git,
    - unpushed commits,
-   - a branch that tracks no remote branch, or a detached HEAD,
+   - a branch with commits of its own that no remote branch holds, or a
+     detached HEAD (a fresh branch with nothing of its own is fine: the new
+     session starts from the remote branch that holds it and keeps the name),
    - `git stash` entries (can be turned off),
    - the server's own `unpushed_work` flag.
 3. **Writes the handoff automatically**, with `$.model.fork`: a side question
@@ -263,8 +265,9 @@ this way stays on that computer: it does not reach cloud sessions.
 | What | Status |
 |---|---|
 | Types (`tsc`) and `claude plugin validate` | ✅ pass |
-| Tests with the simulated engine (`claude plugin test`): 31 cases | ✅ pass, also in CI |
+| Tests with the simulated engine (`claude plugin test`): 36 cases | ✅ pass, also in CI |
 | Real end-to-end follow-up from a cloud session | ✅ works (tested as `relevo`, the Spanish predecessor of this mod) |
+| The “New session” button blocks on a branch not on GitHub, in the desktop app | ✅ checked (0.2.2); 0.2.3 lets a fresh branch with nothing of its own through |
 | Same environment, repository, branch and tags; nested in the same sidebar section; previous session renamed; new session sums up and waits | ✅ checked with `get_session` |
 | Band and panel in the Claude desktop app on a cloud session | ✅ drawn, with the dropdowns (29-11-2026) |
 | Band and panel in one older cloud session started from the mobile app | ❌ no app connected; cause not confirmed |
