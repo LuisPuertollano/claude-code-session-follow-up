@@ -1,0 +1,52 @@
+{
+  "name": "follow-up",
+  "version": "0.1.0",
+  "description": "Continue in a fresh Claude Code session without compacting the current one: same environment, repository and branch, an automatic handoff, and a link between both.",
+  "author": { "name": "LuisPuertollano", "url": "https://github.com/LuisPuertollano" },
+  "homepage": "https://github.com/LuisPuertollano/claude-code-session-follow-up",
+  "repository": "https://github.com/LuisPuertollano/claude-code-session-follow-up",
+  "keywords": ["session", "handoff", "context", "compaction", "follow-up"],
+  "types": "./types/index.d.ts",
+  "userConfig": {
+    "mode": {
+      "type": "string",
+      "title": "When it kicks in",
+      "description": "manual: only the button and /follow-up. warn: also warns when context reaches the threshold. intercept: also vetoes the automatic compaction of the main conversation.",
+      "options": ["manual", "warn", "intercept"],
+      "default": "warn"
+    },
+    "threshold": {
+      "type": "string",
+      "title": "Warning threshold (% of context)",
+      "description": "Share of the context window at which follow-up warns (warn and intercept modes).",
+      "options": ["50", "60", "70", "75", "80", "85", "90"],
+      "default": "80"
+    },
+    "rename_previous": {
+      "type": "boolean",
+      "title": "Rename the previous session",
+      "description": "Appends «→ continued in part N» to the title of the session the follow-up starts from.",
+      "default": true
+    },
+    "handoff_effort": {
+      "type": "string",
+      "title": "Handoff effort",
+      "description": "How hard the model thinks while writing the handoff. «session» uses the session's own level and makes the best use of the prompt cache.",
+      "options": ["session", "low", "medium", "high"],
+      "default": "session"
+    },
+    "new_session_start": {
+      "type": "string",
+      "title": "What the new session does first",
+      "description": "wait: sums up what it understood in a few lines and waits for you. continue: carries on with the next steps of the handoff.",
+      "options": ["wait", "continue"],
+      "default": "wait"
+    },
+    "block_on_stash": {
+      "type": "boolean",
+      "title": "Block on a pending git stash",
+      "description": "Treats a git stash as unpushed work, since the new session would not see it.",
+      "default": true
+    }
+  }
+}

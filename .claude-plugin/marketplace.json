@@ -1,0 +1,6 @@
+{
+  "name": "session-follow-up",
+  "description": "Claude Code mod: continue in a fresh session without compacting the current one.",
+  "owner": { "name": "LuisPuertollano", "url": "https://github.com/LuisPuertollano" },
+  "plugins": [{ "name": "follow-up", "source": "./" }]
+}

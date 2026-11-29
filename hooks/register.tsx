@@ -1,0 +1,567 @@
+import { atom, read, update } from 'claude-code'
+import type { EngineInterface, Register } from 'claude-code'
+
+import type { Options, Phase } from '../types'
+import {
+  EFFORTS,
+  HANDOFF_REQUEST,
+  HELP,
+  MODES,
+  MODE_DESCRIPTION,
+  SERVER,
+  SESSION_URL,
+  STARTS,
+  THRESHOLDS,
+  baseOptions,
+  createArgs,
+  createdId,
+  describeOptions,
+  describePhase,
+  gitReasons,
+  jsonOf,
+  merge,
+  parseCommand,
+  readSession,
+  repoFolder,
+  textOf,
+  thresholdNote,
+  titles,
+} from './logic'
+import type { CurrentSession, GitState } from './logic'
+
+type E = EngineInterface
+
+const PANE = 'follow-up'
+const SET_KEY = 'options-set'
+
+const IDLE: Phase = { kind: 'idle' }
+const phase = atom({ plugin: 'follow-up', key: 'phase' } as const, IDLE, { shape: 'phase-1' })
+const options = atom({ plugin: 'follow-up', key: 'options' } as const, baseOptions(), {
+  shape: 'options-1',
+})
+const context = atom({ plugin: 'follow-up', key: 'context' } as const, null)
+const working = atom({ plugin: 'follow-up', key: 'working' } as const, false)
+const vetoed = atom({ plugin: 'follow-up', key: 'vetoed' } as const, false)
+
+const RUNNING: readonly Phase['kind'][] = ['checking', 'writing', 'creating']
+
+const noTrailingSlash = (p: string) => p.replace(/\/+$/, '')
+const parentDir = (p: string) => noTrailingSlash(p).replace(/\/[^/]*$/, '') || '/'
+
+// ── State and options ───────────────────────────────────────────────────────
+// Every function that takes `$` is declared up here: that is how the validator reads it.
+
+async function setPhase($: E, p: Phase): Promise<void> {
+  await update($, phase, () => p)
+}
+
+/** The manifest's options, overridden field by field by what was set in the panel or with /follow-up. */
+async function effective($: E, base: Options): Promise<Options> {
+  return merge(base, await $.store.get(SET_KEY))
+}
+
+async function setOptions($: E, base: Options, change: Partial<Options>): Promise<Options> {
+  const before = await $.store.get(SET_KEY)
+  const previous = before && typeof before === 'object' ? before : {}
+  await $.store.set(SET_KEY, { ...previous, ...change })
+  const o = await effective($, base)
+  await update($, options, () => o)
+  return o
+}
+
+async function resetOptions($: E, base: Options): Promise<Options> {
+  await $.store.delete(SET_KEY)
+  await update($, options, () => base)
+  return base
+}
+
+/** Opens the panel and says whether any app draws it. */
+async function openPanel($: E): Promise<string> {
+  const r = await $.ui.open({ id: PANE, title: 'Follow-up' })
+  return r.isPlaced
+    ? 'Follow-up panel opened.'
+    : `The panel is open, but no app is drawing it right now (${r.reason}).`
+}
+
+// ── Git: what the new session would not see ────────────────────────────────
+
+async function git($: E, folder: string, args: string[]) {
+  return $.process.run(['git', ...args], { cwd: folder, timeoutMs: 20_000 })
+}
+
+async function readGit($: E, folder: string): Promise<GitState | undefined> {
+  try {
+    const inside = await git($, folder, ['rev-parse', '--is-inside-work-tree'])
+    if (inside.exitCode !== 0 || inside.stdout.trim() !== 'true') {
+      return { folder, isRepo: false, porcelain: '', branch: '', ahead: 0, stash: 0 }
+    }
+    const status = await git($, folder, ['status', '--porcelain'])
+    const branch = await git($, folder, ['rev-parse', '--abbrev-ref', 'HEAD'])
+    const upstream = await git($, folder, ['rev-parse', '--abbrev-ref', '--symbolic-full-name', '@{u}'])
+    const stash = await git($, folder, ['stash', 'list'])
+    const tracks = upstream.exitCode === 0 && upstream.stdout.trim() !== ''
+    const ahead = tracks ? await git($, folder, ['rev-list', '--count', '@{u}..HEAD']) : undefined
+    return {
+      folder,
+      isRepo: true,
+      porcelain: status.stdout,
+      branch: branch.stdout.trim(),
+      upstream: tracks ? upstream.stdout.trim() : undefined,
+      ahead: ahead?.exitCode === 0 ? Number(ahead.stdout.trim()) || 0 : 0,
+      stash: stash.stdout.split('\n').filter(l => l.trim()).length,
+    }
+  } catch {
+    return undefined
+  }
+}
+
+async function checkGit(
+  $: E,
+  parent: CurrentSession,
+  o: Options,
+): Promise<{ reasons: string[]; branch?: string; notes: string[] }> {
+  const root = noTrailingSlash(await $.session.root())
+  const others = parent.repos.slice(1).map(u => `${parentDir(root)}/${repoFolder(u)}`)
+  const reasons: string[] = []
+  const notes: string[] = []
+  let branch: string | undefined
+
+  for (const [i, folder] of [root, ...others].entries()) {
+    const g = await readGit($, folder)
+    if (!g) {
+      if (i === 0) reasons.push(`Could not run git in ${folder}; cannot make sure everything is pushed.`)
+      else notes.push(`Repository not found at ${folder}; not checked.`)
+      continue
+    }
+    reasons.push(...gitReasons(g, o.blockOnStash))
+    if (i === 0 && g.isRepo && g.branch && g.branch !== 'HEAD') branch = g.branch
+  }
+  return { reasons, branch, notes }
+}
+
+// ── The follow-up ───────────────────────────────────────────────────────────
+
+async function fail($: E, message: string): Promise<string> {
+  await setPhase($, { kind: 'error', message })
+  $.ui.toast(`follow-up: ${message}`)
+  return `No new session was created. ${message}`
+}
+
+async function followUp($: E, base: Options): Promise<string> {
+  const now = await read($, phase)
+  if (RUNNING.includes(now.kind)) return 'A follow-up is already running.'
+  if (await read($, working)) {
+    const m = 'Wait for the current turn to finish: the handoff has to see the whole conversation.'
+    $.ui.toast(`follow-up: ${m}`)
+    return m
+  }
+
+  const o = await effective($, base)
+  await setPhase($, { kind: 'checking' })
+
+  try {
+    // 1. The current session, as the server sees it.
+    let answer
+    try {
+      answer = await $.mcp.call(SERVER, 'get_session', {})
+    } catch (err) {
+      return await fail(
+        $,
+        `Cannot reach the ${SERVER} server: follow-up only works in Claude Code cloud sessions for now. (${String(err)})`,
+      )
+    }
+    if (answer.isError) return await fail($, `get_session failed: ${textOf(answer.content).slice(0, 400)}`)
+    const read_ = readSession(jsonOf(answer.content))
+    if (!read_) return await fail($, 'get_session did not return this session’s id.')
+
+    // 2. Nothing unpushed: the new session starts from a clean clone.
+    const checked = await checkGit($, read_, o)
+    if (read_.unpushed && checked.reasons.length === 0) {
+      checked.reasons.push('The server flags this session as having unpushed work.')
+    }
+    if (checked.reasons.length > 0) {
+      await setPhase($, { kind: 'blocked', reasons: checked.reasons })
+      $.ui.toast('follow-up: blocked, there is unpushed work. Push it and try again.')
+      return [
+        'Follow-up blocked: the new session starts from a clean clone and would not see this:',
+        ...checked.reasons.map(r => `- ${r}`),
+        'Commit and push (or discard the changes) and try again.',
+      ].join('\n')
+    }
+    const parent: CurrentSession = { ...read_, branch: checked.branch ?? read_.branch }
+
+    // 3. The handoff: a side question about this conversation that leaves it untouched.
+    await setPhase($, { kind: 'writing' })
+    const handoff = await $.model.fork(
+      o.handoffEffort === 'session'
+        ? { prompt: HANDOFF_REQUEST }
+        : { prompt: HANDOFF_REQUEST, effort: o.handoffEffort },
+    )
+    if (!handoff.isAnswered) {
+      const detail = 'status' in handoff && handoff.status ? ` ${handoff.status}` : ''
+      return await fail($, `Could not write the handoff (${handoff.reason}${detail}).`)
+    }
+    if (!handoff.text.trim()) return await fail($, 'The handoff came back empty.')
+
+    // 4. The new session: same environment, repository and branch, linked to this one.
+    await setPhase($, { kind: 'creating' })
+    const t = titles(parent.title)
+    const data = { parent, handoff: handoff.text, start: o.newSessionStart, part: t.part }
+    const created = await $.mcp.call(SERVER, 'create_session', createArgs(data, t.child))
+    if (created.isError) return await fail($, `create_session failed: ${textOf(created.content).slice(0, 400)}`)
+    const id = createdId(jsonOf(created.content), textOf(created.content), parent.id)
+    if (!id) {
+      return await fail(
+        $,
+        'The session may have been created, but its id is not in the answer. Check your session list before trying again.',
+      )
+    }
+    const child = { id, title: t.child, url: `${SESSION_URL}${id}` }
+
+    const notes = [...checked.notes]
+    if (parent.repos.length > 1) {
+      notes.push(
+        `This session had ${parent.repos.length} repositories; the new one only has ${parent.repos[0]}. Add the others from the new session.`,
+      )
+    }
+    if (parent.repos.length === 0) notes.push('This session has no repository, so the new one has none either.')
+
+    // 5. This session's title says where the work continues.
+    if (o.renamePrevious) {
+      try {
+        const r = await $.mcp.call(SERVER, 'set_session_title', { session_id: parent.id, title: t.parent })
+        if (r.isError) notes.push(`Could not rename this session: ${textOf(r.content).slice(0, 200)}`)
+      } catch (err) {
+        notes.push(`Could not rename this session: ${String(err)}`)
+      }
+    }
+
+    await setPhase($, { kind: 'done', child, notes })
+    $.ui.log(`follow-up · continued in “${child.title}”: ${child.url}`)
+    $.ui.toast(`New session created: ${child.title}`)
+    return [
+      `New session created: “${child.title}”`,
+      child.url,
+      'This session stays as it is, not compacted; the new one knows how to read it.',
+      ...notes.map(n => `Note: ${n}`),
+    ].join('\n')
+  } catch (err) {
+    return await fail($, `Unexpected error: ${String(err)}`)
+  }
+}
+
+async function readContext($: E): Promise<number | null> {
+  try {
+    const usage = await $.session.usage()
+    const p = usage.context.percent ?? null
+    await update($, context, () => p)
+    return p
+  } catch {
+    return null
+  }
+}
+
+/**
+ * The threshold warning. With an app that draws the mod, a toast. With none
+ * connected, a note Claude reads and passes on in its next reply.
+ */
+async function warnThreshold($: E, p: number): Promise<void> {
+  const surfaces = await $.session.surfaces()
+  if (surfaces.length > 0) {
+    $.ui.toast(`follow-up: context at ${p} %. Press “New session” or type /follow-up to continue without compacting this one.`)
+    return
+  }
+  try {
+    await $.session.append({ message: { type: 'user', content: [{ type: 'text', text: thresholdNote(p) }] } })
+  } catch {
+    // no note: the warning stays in /follow-up status
+  }
+}
+
+// ── The hooks ───────────────────────────────────────────────────────────────
+
+export const register: Register = (on, opts) => {
+  const base = baseOptions(opts as Record<string, unknown>)
+  // To warn once each time the threshold is crossed.
+  let warned = false
+  // Diagnostics: which apps asked to draw the band, and which connected, since the mod loaded.
+  const bandAskedBy: string[] = []
+  const connections: string[] = []
+
+  on('session.start', async ($, e, next) => {
+    await $.command.register({
+      name: 'follow-up',
+      description: 'Continue in a new session without compacting this one (options, status, mode…)',
+      argumentHint: '[options | status | mode … | threshold … | reset]',
+    })
+    const o = await effective($, base)
+    await update($, options, () => o)
+    // A follow-up left half-way by an earlier load of the mod is not running any more.
+    await update($, phase, p => (RUNNING.includes(p.kind) ? IDLE : p))
+    await readContext($)
+    return next(e)
+  })
+
+  on('session.attach', async ($, e, next) => {
+    connections.push(`${e.surface} (${e.clientId})`)
+    return next(e)
+  })
+
+  on('session.detach', async ($, e, next) => {
+    connections.push('disconnected')
+    return next(e)
+  })
+
+  // ── Context and turns ─────────────────────────────────────────────────────
+
+  on('turn.start', async ($, e, next) => {
+    await update($, working, () => true)
+    return next(e)
+  })
+
+  on('turn.complete', async ($, e, next) => {
+    const done = await next(e)
+    await update($, working, () => false)
+    const p = await readContext($)
+    const o = await read($, options)
+    if (p === null || p < o.threshold) {
+      warned = false
+    } else if (o.mode !== 'manual' && !warned) {
+      warned = true
+      await warnThreshold($, p)
+    }
+    return done
+  })
+
+  // ── Intercept: automatic compaction leaves the main conversation alone ────
+
+  on('session.compact', async ($, e, next) => {
+    if (e.agentId !== undefined || (e.trigger !== 'auto' && e.trigger !== 'precompute')) return next(e)
+    const o = await read($, options)
+    if (o.mode !== 'intercept') return next(e)
+    if (e.trigger === 'auto') {
+      await update($, vetoed, () => true)
+      $.ui.toast('follow-up: automatic compaction vetoed. Press “New session” to continue with a fresh context.')
+    }
+    return { skip: 'follow-up (intercept mode): not compacting. Use “New session” or /follow-up to continue in a new session.' }
+  })
+
+  // ── The /follow-up command ────────────────────────────────────────────────
+
+  on('command.run', { command: 'follow-up' }, async ($, e) => {
+    const cmd = parseCommand(e.args)
+    switch (cmd.kind) {
+      case 'follow-up':
+        return { text: await followUp($, base) }
+      case 'panel':
+        return { text: await openPanel($) }
+      case 'status': {
+        const p = await read($, phase)
+        const o = await read($, options)
+        const c = await read($, context)
+        const surfaces = await $.session.surfaces()
+        return {
+          text: [
+            `Context: ${c ?? '–'} %`,
+            `State: ${describePhase(p)}`,
+            `Connected apps: ${surfaces.length ? surfaces.join(', ') : 'none'}`,
+            `Connections since the mod loaded: ${connections.length ? connections.slice(-6).join(' · ') : 'none'}`,
+            bandAskedBy.length
+              ? `Band: asked for by ${bandAskedBy.join(', ')}`
+              : 'Band: no app has asked to draw it since the mod loaded',
+            describeOptions(o),
+          ].join('\n'),
+        }
+      }
+      case 'reset':
+        return { text: `Options reset to the plugin configuration:\n${describeOptions(await resetOptions($, base))}` }
+      case 'set':
+        return { text: `Options set:\n${describeOptions(await setOptions($, base, cmd.change))}` }
+      case 'help':
+        return { text: [cmd.error, HELP].filter(Boolean).join('\n\n') }
+    }
+  })
+
+  // ── The band above the prompt: the button ─────────────────────────────────
+
+  on('ui.render', { component: 'AbovePrompt' }, async ($, e, next) => {
+    if (!bandAskedBy.includes(e.surface)) bandAskedBy.push(e.surface)
+    if (e.props.hasSurvey) return next(e)
+    const { Box, Button, Link, Text } = $.ui.resolve(e)
+    const p = await read($, phase)
+    const o = await read($, options)
+    const c = await read($, context)
+    const high = o.mode !== 'manual' && c !== null && c >= o.threshold
+    const running = RUNNING.includes(p.kind)
+
+    const label =
+      p.kind === 'blocked'
+        ? `blocked: ${p.reasons.length} unpushed item(s)`
+        : p.kind === 'error'
+          ? 'the last attempt failed (see Options)'
+          : running
+            ? describePhase(p)
+            : high
+              ? `context at ${c} %: continue in a new session`
+              : `follow-up${c !== null ? ` · context ${c} %` : ''}`
+
+    return (
+      <Box flexDirection="row" flexWrap="wrap" gap={1} alignItems="center">
+        <Text {...(high || p.kind === 'blocked' ? { color: 'warning' } : { dimColor: true })}>{label}</Text>
+        {!running && (
+          <Button
+            key="new"
+            label="New session"
+            {...(high ? { variant: 'primary' as const } : {})}
+            onPress={() => {
+              void followUp($, base)
+            }}
+          />
+        )}
+        <Button
+          key="options"
+          label="Options"
+          onPress={() => {
+            void openPanel($)
+          }}
+        />
+        {p.kind === 'done' && (
+          <Text>
+            → <Link href={p.child.url} label={p.child.title} />
+          </Text>
+        )}
+      </Box>
+    )
+  })
+
+  // ── The panel: the mode dropdown and the other options ────────────────────
+
+  on('ui.render', { component: 'Pane', requestId: PANE }, async ($, e) => {
+    const { Box, Button, Link, Select, Text } = $.ui.resolve(e)
+    const p = await read($, phase)
+    const o = await read($, options)
+    const c = await read($, context)
+    const veto = await read($, vetoed)
+    const busy = await read($, working)
+    const running = RUNNING.includes(p.kind)
+    // A mobile app may not draw a Select: there each value is a button.
+    const asButtons = e.surface === 'mobile'
+
+    const picker = (
+      key: string,
+      label: string,
+      values: readonly { value: string; label: string }[],
+      current: string,
+      change: (v: string) => Partial<Options>,
+    ) =>
+      asButtons ? (
+        <Box flexDirection="column">
+          <Text>{label}</Text>
+          <Box flexDirection="row" flexWrap="wrap" gap={1}>
+            {values.map(v => (
+              <Button
+                key={`${key}-${v.value}`}
+                label={v.value === current ? `● ${v.label}` : v.label}
+                {...(v.value === current ? { variant: 'primary' as const } : {})}
+                onPress={() => {
+                  void setOptions($, base, change(v.value))
+                }}
+              />
+            ))}
+          </Box>
+        </Box>
+      ) : (
+        <Select
+          key={key}
+          label={label}
+          options={values}
+          value={current}
+          onSelect={v => {
+            void setOptions($, base, change(v))
+          }}
+        />
+      )
+
+    const onOff = [
+      { value: 'on', label: 'on' },
+      { value: 'off', label: 'off' },
+    ]
+
+    return (
+      <Box flexDirection="column" gap={1}>
+        <Text bold>Session follow-up</Text>
+        <Text dimColor>
+          Context: {c ?? '–'} % · mode {o.mode}
+          {veto ? ' · an automatic compaction was vetoed' : ''}
+        </Text>
+
+        <Box flexDirection="column">
+          <Text>State: {describePhase(p)}</Text>
+          {p.kind === 'blocked' && p.reasons.map(r => <Text color="warning">• {r}</Text>)}
+          {p.kind === 'error' && <Text color="error">{p.message}</Text>}
+          {p.kind === 'done' && (
+            <Text>
+              Continues in <Link href={p.child.url} label={p.child.title} />
+            </Text>
+          )}
+          {p.kind === 'done' && p.notes.map(n => <Text color="warning">• {n}</Text>)}
+        </Box>
+
+        {!running && (
+          <Button
+            key="create"
+            label={busy ? 'Create new session (wait for the turn to end)' : 'Create new session now'}
+            variant="primary"
+            onPress={() => {
+              void followUp($, base)
+            }}
+          />
+        )}
+
+        <Text bold>Options</Text>
+        {picker(
+          'mode',
+          'When it kicks in',
+          MODES.map(m => ({ value: m, label: `${m} — ${MODE_DESCRIPTION[m]}` })),
+          o.mode,
+          v => ({ mode: v as Options['mode'] }),
+        )}
+        {picker(
+          'threshold',
+          'Warning threshold',
+          THRESHOLDS.map(n => ({ value: String(n), label: `${n} %` })),
+          String(o.threshold),
+          v => ({ threshold: Number(v) }),
+        )}
+        {picker('rename', 'Rename the previous session', onOff, o.renamePrevious ? 'on' : 'off', v => ({
+          renamePrevious: v === 'on',
+        }))}
+        {picker(
+          'effort',
+          'Handoff effort',
+          EFFORTS.map(x => ({ value: x, label: x === 'session' ? 'same as the session' : x })),
+          o.handoffEffort,
+          v => ({ handoffEffort: v as Options['handoffEffort'] }),
+        )}
+        {picker(
+          'start',
+          'The new session first',
+          STARTS.map(x => ({ value: x, label: x === 'wait' ? 'sums up and waits' : 'carries on' })),
+          o.newSessionStart,
+          v => ({ newSessionStart: v as Options['newSessionStart'] }),
+        )}
+        {picker('stash', 'Block on git stash', onOff, o.blockOnStash ? 'on' : 'off', v => ({
+          blockOnStash: v === 'on',
+        }))}
+        <Button
+          key="reset"
+          label="Reset options"
+          onPress={() => {
+            void resetOptions($, base)
+          }}
+        />
+        <Text dimColor>What you set here overrides the plugin configuration and is kept with the mod on this machine.</Text>
+      </Box>
+    )
+  })
+}

@@ -1,0 +1,387 @@
+import type { On } from 'claude-code'
+import { expect, test } from 'claude-code/testing'
+import type { Engine } from 'claude-code/testing'
+
+import {
+  baseOptions,
+  childTags,
+  createArgs,
+  createdId,
+  gitReasons,
+  merge,
+  parseCommand,
+  readSession,
+  thresholdNote,
+  titles,
+} from './logic'
+import type { CurrentSession, GitState } from './logic'
+
+// ── Test data ───────────────────────────────────────────────────────────────
+
+const PARENT_ID = 'session_01PARENTparentPARENTparent'
+const CHILD_ID = 'session_01CHILDchildCHILDchildCHILD'
+const REPO = 'https://github.com/owner/project'
+
+const GET_SESSION = {
+  ccr: {
+    id: PARENT_ID,
+    title: 'Follow-up mod',
+    environment_id: 'env_0123456789',
+    session_context: {
+      sources: [{ git_repository: { url: REPO } }],
+      outcomes: [{ git_repository: { git_info: { repo: 'owner/project', branches: ['outcome-branch'] } } }],
+    },
+    external_metadata: { current_branches: { '': 'current-branch' }, unpushed_work: false },
+  },
+}
+
+const text = (x: unknown) => ({ content: [{ type: 'text' as const, text: JSON.stringify(x) }], isError: false })
+
+type Git = Partial<Record<'status' | 'branch' | 'upstream' | 'ahead' | 'stash', string | null>>
+
+const CLEAN: Git = { status: '', branch: 'current-branch', upstream: 'origin/current-branch', ahead: '0', stash: '' }
+
+/** Answers each git command as a repository in the given state would. */
+const gitAnswer = (argv: readonly string[], g: Git) => {
+  const ok = (stdout: string | null | undefined) =>
+    stdout === null || stdout === undefined
+      ? { exitCode: 128, stdout: '', stderr: 'fatal', isStdoutTruncated: false, isStderrTruncated: false }
+      : { exitCode: 0, stdout, stderr: '', isStdoutTruncated: false, isStderrTruncated: false }
+  const a = argv.slice(1).join(' ')
+  if (a === 'rev-parse --is-inside-work-tree') return ok('true\n')
+  if (a === 'status --porcelain') return ok(g.status)
+  if (a === 'rev-parse --abbrev-ref HEAD') return ok(`${g.branch}\n`)
+  if (a.includes('@{u}') && a.startsWith('rev-parse')) return ok(g.upstream === null ? null : `${g.upstream}\n`)
+  if (a.startsWith('rev-list')) return ok(`${g.ahead}\n`)
+  if (a === 'stash list') return ok(g.stash)
+  return ok('')
+}
+
+type Call = { server: string; tool: string; args: Record<string, unknown> }
+
+/** The fake engine: what sits beneath the mod for every call it makes. */
+const mount = (on: On, o: { git?: Git; percent?: number; create?: unknown; paneUndrawn?: boolean } = {}) => {
+  const calls: Call[] = []
+  const toasts: string[] = []
+  const forks: unknown[] = []
+  const store = new Map<string, unknown>()
+
+  on('command.register', () => ({ value: { command: 'follow-up' } }))
+  on('session.start', (_, e) => ({ cwd: e.cwd }))
+  on('session.root', () => ({ value: '/home/user/project' }))
+  on('session.surfaces', () => ({ value: ['desktop'] }))
+  on('session.usage', () => ({
+    value: { startedAt: 0, context: { percent: o.percent ?? 40, window: 1_000_000 } } as never,
+  }))
+  on('store.get', (_, e) => ({ value: store.get(e.key) }))
+  on('store.set', (_, e) => {
+    store.set(e.key, e.value)
+    return { value: undefined }
+  })
+  on('store.delete', (_, e) => {
+    store.delete(e.key)
+    return { value: undefined }
+  })
+  on('ui.toast', (_, e) => {
+    toasts.push(e.text)
+    return { value: undefined }
+  })
+  on('ui.log', () => ({ value: undefined }))
+  on('ui.open', () => ({
+    value: o.paneUndrawn ? { isPlaced: false as const, reason: 'no-surface' } : { isPlaced: true as const },
+  }))
+  on('process.run', (_, e) => ({ value: gitAnswer(e.argv, { ...CLEAN, ...o.git }) }))
+  on('model.fork', (_, e) => {
+    forks.push(e)
+    return { value: { isAnswered: true, text: '## Goal\nTry the follow-up.', usage: {} } as never }
+  })
+  on('mcp.call', (_, e) => {
+    calls.push(e)
+    if (e.tool === 'get_session') return { value: text(GET_SESSION) }
+    if (e.tool === 'create_session') return { value: text(o.create ?? { ccr: { id: CHILD_ID } }) }
+    return { value: text({ ok: true }) }
+  })
+
+  return { calls, toasts, forks, store }
+}
+
+const start = ($: Engine) => $.session.start({ cwd: '/home/user/project', surface: 'desktop', isInteractive: true })
+
+/** What a person does by typing /follow-up <args>. */
+const command = ($: Engine, args: string) => $.command.run({ command: 'follow-up', args } as never)
+
+// ── Pure logic ──────────────────────────────────────────────────────────────
+
+test('titles count parts and the previous one says where work continues', () => {
+  expect(titles('Follow-up mod')).toEqual({
+    parent: 'Follow-up mod · part 1 → continued in part 2',
+    child: 'Follow-up mod · part 2',
+    part: 2,
+  })
+  expect(titles('Follow-up mod · part 2')).toEqual({
+    parent: 'Follow-up mod · part 2 → continued in part 3',
+    child: 'Follow-up mod · part 3',
+    part: 3,
+  })
+  // A session followed up twice does not pile up arrows.
+  expect(titles('Follow-up mod · part 1 → continued in part 2').child).toBe('Follow-up mod · part 2')
+  expect(titles('x'.repeat(600)).child.length).toBeLessThanOrEqual(500)
+})
+
+test('get_session is read with repository, branch, environment and tags', () => {
+  const s = readSession(GET_SESSION)
+  expect(s?.id).toBe(PARENT_ID)
+  expect(s?.repos).toEqual([REPO])
+  expect(s?.branch).toBe('current-branch')
+  expect(s?.environment).toBe('env_0123456789')
+  expect(s?.unpushed).toBe(false)
+  expect(readSession({ nothing: true })).toBeUndefined()
+})
+
+test('unpushed work blocks, each item with its reason', () => {
+  const g = (x: Partial<GitState>): GitState => ({
+    folder: 'project',
+    isRepo: true,
+    porcelain: '',
+    branch: 'main',
+    upstream: 'origin/main',
+    ahead: 0,
+    stash: 0,
+    ...x,
+  })
+  expect(gitReasons(g({}), true)).toEqual([])
+  expect(gitReasons(g({ porcelain: ' M a.ts\n?? b.ts\n' }), true)).toHaveLength(2)
+  expect(gitReasons(g({ ahead: 3 }), true)[0]).toContain('3 commit(s)')
+  expect(gitReasons(g({ upstream: undefined }), true)[0]).toContain('is not pushed')
+  expect(gitReasons(g({ branch: 'HEAD' }), true)[0]).toContain('detached HEAD')
+  expect(gitReasons(g({ stash: 1 }), true)).toHaveLength(1)
+  expect(gitReasons(g({ stash: 1 }), false)).toEqual([])
+  expect(gitReasons(g({ isRepo: false, porcelain: 'x' }), true)).toEqual([])
+})
+
+test('the /follow-up command is understood', () => {
+  expect(parseCommand('')).toEqual({ kind: 'follow-up' })
+  expect(parseCommand(' options ')).toEqual({ kind: 'panel' })
+  expect(parseCommand('mode intercept')).toEqual({ kind: 'set', change: { mode: 'intercept' } })
+  expect(parseCommand('threshold 70%')).toEqual({ kind: 'set', change: { threshold: 70 } })
+  expect(parseCommand('rename off')).toEqual({ kind: 'set', change: { renamePrevious: false } })
+  expect(parseCommand('stash on')).toEqual({ kind: 'set', change: { blockOnStash: true } })
+  expect(parseCommand('threshold 33').kind).toBe('help')
+  expect(parseCommand('fly').kind).toBe('help')
+})
+
+test('what is set overrides the manifest field by field', () => {
+  const base = baseOptions({ mode: 'manual', threshold: '60' })
+  expect(base.mode).toBe('manual')
+  expect(base.threshold).toBe(60)
+  const o = merge(base, { threshold: 90, mode: 'no-such-mode' })
+  expect(o.threshold).toBe(90)
+  expect(o.mode).toBe('manual')
+})
+
+test('the created session id is found whatever shape the answer takes', () => {
+  expect(createdId({ ccr: { id: CHILD_ID } }, '', PARENT_ID)).toBe(CHILD_ID)
+  expect(createdId({ session_id: CHILD_ID }, '', PARENT_ID)).toBe(CHILD_ID)
+  expect(createdId(undefined, `created ${CHILD_ID} from ${PARENT_ID}`, PARENT_ID)).toBe(CHILD_ID)
+  expect(createdId(undefined, `only ${PARENT_ID}`, PARENT_ID)).toBeUndefined()
+})
+
+test('the new session inherits environment, repository, branch and tags, and can read the previous one', () => {
+  const parent = readSession(GET_SESSION) as CurrentSession
+  const args = createArgs({ parent, handoff: 'H', start: 'wait', part: 2 }, 'Mod · part 2')
+  expect(args.environment_id).toBe('env_0123456789')
+  expect(args.source_url).toBe(REPO)
+  expect(args.source_revision).toBe('current-branch')
+  expect(args.outcome_branch).toBe('current-branch')
+  expect(args.tags).toEqual([`follow-up-of:${PARENT_ID}`])
+  expect(String(args.append_system_prompt)).toContain(`session_id "${PARENT_ID}"`)
+  expect(String(args.prompt)).toContain('Do nothing else')
+  expect(childTags({ ...parent, tags: ['team', 'follow-up-of:old'] })).toEqual(['team', `follow-up-of:${PARENT_ID}`])
+})
+
+test('with no app to show warnings, the threshold one goes as a note for Claude', () => {
+  const note = thresholdNote(83)
+  expect(note).toContain('83 %')
+  expect(note).toContain('/follow-up')
+  expect(note).toContain('Do not start the follow-up yourself')
+})
+
+// ── End to end, with the fake engine ────────────────────────────────────────
+
+test('with everything pushed: handoff, new session and the previous one renamed', async ($, on) => {
+  const m = mount(on)
+  await start($)
+
+  const r = await command($, '')
+
+  expect(r.text).toContain('New session created')
+  expect(r.text).toContain(`https://claude.ai/code/${CHILD_ID}`)
+  expect(m.forks).toHaveLength(1)
+  expect(m.calls.map(c => c.tool)).toEqual(['get_session', 'create_session', 'set_session_title'])
+
+  const create = m.calls[1]?.args ?? {}
+  expect(create.title).toBe('Follow-up mod · part 2')
+  expect(create.source_revision).toBe('current-branch')
+  expect(String(create.prompt)).toContain('Try the follow-up.')
+  expect(m.calls[2]?.args).toEqual({ session_id: PARENT_ID, title: 'Follow-up mod · part 1 → continued in part 2' })
+})
+
+test('with uncommitted changes nothing is created', async ($, on) => {
+  const m = mount(on, { git: { status: ' M hooks/register.tsx\n' } })
+  await start($)
+
+  const r = await command($, '')
+
+  expect(r.text).toContain('Follow-up blocked')
+  expect(r.text).toContain('uncommitted')
+  expect(m.forks).toHaveLength(0)
+  expect(m.calls.map(c => c.tool)).toEqual(['get_session'])
+})
+
+test('nor with unpushed commits', async ($, on) => {
+  const m = mount(on, { git: { ahead: '2' } })
+  await start($)
+  expect((await command($, '')).text).toContain('not pushed')
+  expect(m.calls.some(c => c.tool === 'create_session')).toBe(false)
+})
+
+test('renaming can be turned off with /follow-up and stays set', async ($, on) => {
+  const m = mount(on)
+  await start($)
+
+  await command($, 'rename off')
+  await command($, '')
+
+  expect(m.calls.map(c => c.tool)).toEqual(['get_session', 'create_session'])
+  expect(m.store.get('options-set')).toEqual({ renamePrevious: false })
+})
+
+test('the handoff effort reaches the side question', async ($, on) => {
+  const m = mount(on)
+  await start($)
+  await command($, 'effort low')
+  await command($, '')
+  expect(m.forks[0]).toEqual(expect.objectContaining({ effort: 'low' }))
+})
+
+// ── Intercept ───────────────────────────────────────────────────────────────
+
+const ONE_MESSAGE = [{ role: 'user' as const, text: 'hello', toolUses: [] }]
+
+test('in intercept mode automatic compaction is vetoed, manual is not', async ($, on) => {
+  mount(on)
+  on('session.compact', (_, e) => ({ messages: e.messages }))
+  await start($)
+  await command($, 'mode intercept')
+
+  const auto = await $.session.compact({ trigger: 'auto', messages: ONE_MESSAGE } as never)
+  expect('skip' in auto && auto.skip).toContain('intercept')
+
+  const manual = await $.session.compact({ trigger: 'manual', messages: ONE_MESSAGE } as never)
+  expect('skip' in manual).toBe(false)
+})
+
+test('in warn mode automatic compaction goes on', async ($, on) => {
+  mount(on)
+  on('session.compact', (_, e) => ({ messages: e.messages }))
+  await start($)
+  const auto = await $.session.compact({ trigger: 'auto', messages: ONE_MESSAGE } as never)
+  expect('skip' in auto).toBe(false)
+})
+
+// ── The interface ───────────────────────────────────────────────────────────
+
+const BAND = {
+  plugin: 'follow-up',
+  component: 'AbovePrompt',
+  props: {
+    hasSurvey: false,
+    isCollapsed: false,
+    isWorking: false,
+    maxRows: 10,
+    bodyColumns: 80,
+    scroll: { offset: 0, bodyRows: 10 },
+    view: {},
+  },
+} as const
+
+const PANEL = {
+  plugin: 'follow-up',
+  component: 'Pane',
+  requestId: 'follow-up',
+  props: {
+    title: 'Follow-up',
+    isFocused: false,
+    bodyColumns: 60,
+    placement: 'dock',
+    scroll: { offset: 0, bodyRows: 40 },
+    view: {},
+  },
+} as const
+
+test('the band has the button on every surface', async ($, on) => {
+  mount(on)
+  await start($)
+  for (const surface of ['terminal', 'desktop', 'vscode', 'mobile'] as const) {
+    const ui = await $.ui.mount({ ...BAND, surface } as never)
+    expect(await ui.find({ type: 'Button', key: 'new' })).toBeDefined()
+    expect(await ui.find({ type: 'Button', key: 'options' })).toBeDefined()
+    await ui.unmount()
+  }
+})
+
+test('pressing the band button creates the session', async ($, on) => {
+  const m = mount(on)
+  await start($)
+  const ui = await $.ui.mount({ ...BAND, surface: 'desktop' } as never)
+  await ui.press({ key: 'new' })
+  expect(m.calls.some(c => c.tool === 'create_session')).toBe(true)
+  expect(await ui.find({ type: 'Link' })).toBeDefined()
+  await ui.unmount()
+})
+
+test('the panel has the mode dropdown and keeps what is picked', async ($, on) => {
+  const m = mount(on)
+  await start($)
+  for (const surface of ['terminal', 'desktop', 'vscode'] as const) {
+    const ui = await $.ui.mount({ ...PANEL, surface } as never)
+    expect(await ui.find({ type: 'Select', key: 'mode' })).toBeDefined()
+    await ui.unmount()
+  }
+  const ui = await $.ui.mount({ ...PANEL, surface: 'desktop' } as never)
+  await ui.select({ key: 'mode', value: 'manual' })
+  await ui.select({ key: 'threshold', value: '70' })
+  expect(m.store.get('options-set')).toEqual({ mode: 'manual', threshold: 70 })
+  await ui.unmount()
+})
+
+test('on mobile the dropdown is a row of buttons', async ($, on) => {
+  const m = mount(on)
+  await start($)
+  const ui = await $.ui.mount({ ...PANEL, surface: 'mobile' } as never)
+  expect(await ui.find({ type: 'Select' })).toBeUndefined()
+  await ui.press({ key: 'mode-intercept' })
+  expect(m.store.get('options-set')).toEqual({ mode: 'intercept' })
+  await ui.unmount()
+})
+
+// ── Diagnostics ─────────────────────────────────────────────────────────────
+
+test('/follow-up status lists apps, connections and who asked for the band', async ($, on) => {
+  mount(on)
+  await start($)
+  const before = await command($, 'status')
+  expect(before.text).toContain('Connected apps: desktop')
+  expect(before.text).toContain('Connections since the mod loaded: none')
+  expect(before.text).toContain('no app has asked to draw it')
+
+  const ui = await $.ui.mount({ ...BAND, surface: 'desktop' } as never)
+  await ui.unmount()
+  expect((await command($, 'status')).text).toContain('Band: asked for by desktop')
+})
+
+test('/follow-up options says when no app draws the panel', async ($, on) => {
+  mount(on, { paneUndrawn: true })
+  await start($)
+  expect((await command($, 'options')).text).toContain('no app is drawing it')
+})

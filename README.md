@@ -1,0 +1,258 @@
+# Session follow-up for Claude Code
+
+Continue your work in a **fresh Claude Code session without compacting the
+current one**. One command (or button) checks that everything is pushed,
+writes a handoff, opens a new session with the same environment, repository
+and branch, and links the two.
+
+```
+/follow-up
+```
+
+```
+New session created: “Fix the login flow · part 2”
+https://claude.ai/code/session_…
+This session stays as it is, not compacted; the new one knows how to read it.
+```
+
+## Why
+
+When a conversation fills its context window, Claude Code **compacts** it: the
+older part is replaced by a summary, and whatever the summary leaves out is
+gone. `follow-up` does the opposite:
+
+- **The current session is left untouched.** It is not compacted, deleted or
+  archived. Everything that happened in it is still there.
+- **The new session starts with an empty context** and a structured handoff of
+  what matters.
+- **If the handoff misses a detail, the new session looks it up** in the
+  previous one instead of guessing. It knows the previous session's ID and how
+  to read its transcript.
+
+## What happens when you run it
+
+```mermaid
+flowchart TD
+    A["/follow-up or “New session”"] --> B{Is a turn running?}
+    B -- yes --> B1[Wait for the turn to finish]
+    B -- no --> C[get_session: environment, repository, branch, title]
+    C --> D{Everything pushed to GitHub?}
+    D -- no --> D1[BLOCKED: list of what is not pushed]
+    D -- yes --> E[The model writes the handoff<br/>as a side question that leaves the conversation untouched]
+    E --> F[create_session: same environment, repository and branch,<br/>handoff as first message, link to the previous session]
+    F --> G[set_session_title: the previous one becomes<br/>“… · part 1 → continued in part 2”]
+    G --> H[Link to the new session]
+```
+
+1. **Reads the current session** with `get_session` from the
+   `claude-code-remote` server: ID, title, environment, repositories, branch
+   and tags.
+2. **Checks nothing is left unpushed.** The new session starts from a clean
+   clone, so it would not see anything that only exists in this container. On
+   any of these it **warns and stops**:
+   - files with uncommitted changes,
+   - new files not added to git,
+   - unpushed commits,
+   - a branch that tracks no remote branch, or a detached HEAD,
+   - `git stash` entries (can be turned off),
+   - the server's own `unpushed_work` flag.
+3. **Writes the handoff automatically**, with `$.model.fork`: a side question
+   about the current conversation that adds nothing to it and does not compact
+   it. The handoff has fixed sections (goal, current state, decisions, user
+   preferences, what did not work, next steps, open questions, reference data)
+   and is written **in the language you use in the session**.
+4. **Creates the new session** with `create_session`:
+
+   | Inherited | How |
+   |---|---|
+   | Environment: variables, network, setup script | the current session's `environment_id` |
+   | GitHub repository | `source_url` |
+   | Branch | `source_revision` and `outcome_branch`: the new session clones that branch and pushes to it |
+   | Model and permission mode | `create_session` inherits them by default |
+   | Tags | the current ones, plus `follow-up-of:<previous-id>` |
+   | Link to the previous session | in the system prompt: ID, URL and how to read it with `list_events` |
+   | Handoff | as the first message |
+
+5. **Renames the previous session** (optional):
+   `My task` → `My task · part 1 → continued in part 2`. The new one is
+   `My task · part 2`, and so on with each follow-up.
+
+By default the new session only sums up what it understood in a few lines and
+waits for you.
+
+In the Claude apps the new session shows **nested under the previous one**, in
+the same sidebar section: the server records it as a child of the session that
+created it.
+
+## Using it
+
+### The command
+
+| Command | What it does |
+|---|---|
+| `/follow-up` | Starts the follow-up now. |
+| `/follow-up options` | Opens the panel. |
+| `/follow-up status` | Context, state, options, and connected apps (diagnostics). |
+| `/follow-up mode manual\|warn\|intercept` | Sets the mode. |
+| `/follow-up threshold 50\|60\|70\|75\|80\|85\|90` | Sets the warning threshold. |
+| `/follow-up rename on\|off` | Rename the previous session or not. |
+| `/follow-up effort session\|low\|medium\|high` | Effort used to write the handoff. |
+| `/follow-up start wait\|continue` | What the new session does first. |
+| `/follow-up stash on\|off` | Block on a pending `git stash` or not. |
+| `/follow-up reset` | Back to the plugin configuration. |
+
+### The button and the panel
+
+Where the app draws mods, a band shows above the prompt:
+
+```
+follow-up · context 42 %   [ New session ]  [ Options ]
+```
+
+**Options** opens a panel with the state, a **Create new session now** button,
+a dropdown for the mode and one for each other option. On mobile the dropdowns
+are drawn as rows of buttons.
+
+> **Not every app draws them.** In a test with a cloud session opened from the
+> claude.ai app, no app was connected to the session (`/follow-up status` →
+> “Connected apps: none”), so neither the band nor the panel showed, while
+> another mod did draw in a session running on the user's own computer.
+> Everything works through the command anyway. `/follow-up status` tells you
+> which apps are connected and which asked to draw the band.
+
+## The three modes
+
+| Mode | Command and button | Warning at the threshold | Vetoes automatic compaction |
+|---|---|---|---|
+| `manual` | yes | no | no |
+| `warn` (default) | yes | yes, once each time the threshold is crossed | no |
+| `intercept` | yes | yes | **yes**, in the main conversation |
+
+The warning is a toast where an app is connected. Where none is, the mod leaves
+Claude a note and Claude tells you in its next reply.
+
+In `intercept` mode the mod **vetoes automatic compaction** (and its
+precomputation) of the main conversation. Subagent compactions are left alone,
+and a `/compact` you type still works.
+
+> **Careful with `intercept`:** if you let the context fill up completely
+> without following up, the next request may fail for being too long, since no
+> compaction is left to save it. Follow up when you see the warning, or type
+> `/compact` if you really want to compact.
+
+## Options
+
+Two layers. Underneath, the **plugin configuration** (`userConfig`), edited in
+the plugin configuration menu or under `pluginConfigs` in settings. On top,
+what you set from the **panel or `/follow-up`**, which overrides it field by
+field and is kept in the mod's store (`$.store`).
+
+| Option | Values | Default | What for |
+|---|---|---|---|
+| `mode` | `manual`, `warn`, `intercept` | `warn` | When it kicks in (see above). |
+| `threshold` | `50` … `90` | `80` | % of context at which it warns. |
+| `rename_previous` | on / off | on | Appends “→ continued in part N” to the previous session's title. |
+| `handoff_effort` | `session`, `low`, `medium`, `high` | `session` | How hard the model thinks while writing the handoff. `session` makes the best use of the prompt cache; another level may rewrite the cache for the whole conversation once, which costs more. |
+| `new_session_start` | `wait`, `continue` | `wait` | `wait`: the new session sums up and waits. `continue`: it carries on with the next steps. |
+| `block_on_stash` | on / off | on | Treats a `git stash` as unpushed work. |
+
+## Install
+
+This repository is a plugin marketplace (`session-follow-up`) holding one
+plugin, `follow-up`.
+
+At the prompt of a terminal session:
+
+```
+/plugin install follow-up --marketplace LuisPuertollano/claude-code-session-follow-up
+```
+
+From a shell:
+
+```
+claude plugin install follow-up --marketplace LuisPuertollano/claude-code-session-follow-up
+```
+
+In the desktop app, where `/plugin` does not run: **+** next to the prompt box
+→ **Plugins** → **Add marketplace** with
+`LuisPuertollano/claude-code-session-follow-up` → **Add plugin** → `follow-up`.
+
+### Keep it up to date
+
+Auto-update is **off by default** for marketplaces other than the official
+ones. Turn it on once per machine: `/plugin` → **Marketplaces** →
+`session-follow-up` → enable auto-update. Claude Code then checks within ten
+minutes of your first message and loads new versions at the next launch
+([docs](https://code.claude.com/docs/en/plugins/install)).
+
+### In cloud sessions
+
+According to the [docs](https://code.claude.com/docs/en/cloud-environments),
+plugins enabled only in your user settings do not carry over to a cloud
+session, and in an Anthropic-hosted environment the marketplaces a repository
+declares in `.claude/settings.json` are not added. So, for now:
+
+- **For one session:** install it inside that session with the lines above.
+  It lasts as long as the session's container.
+- **For all your sessions:** save it to your claude.ai account as a plugin file
+  (`follow-up.plugin`, a zip of this folder): open it in the app, press
+  **Save plugin**, then **Continue**. Not yet verified to load in cloud sessions.
+
+## Requirements and limits
+
+- **Cloud sessions only, for now.** The follow-up uses the tools of the
+  `claude-code-remote` server (`get_session`, `create_session`,
+  `set_session_title`, `list_events`), which cloud sessions have. In a session
+  without them, it says it cannot reach the server and does nothing. Sessions
+  on your own computer are the next thing to support.
+- **One repository.** `create_session` takes a single `source_url`. If the
+  session had several, the new one gets only the first, and the follow-up says
+  so.
+- **The effort level is not copied** to the new session: `create_session`
+  refuses it in some contexts, and that failure would stop the follow-up. The
+  model and the permission mode are inherited.
+- **Nesting depth.** The server reports a session lineage limit of 8, so a
+  chain of follow-ups may stop being allowed after about 8 links. Not verified.
+- **What you set in the panel may not last** in the cloud: the mod's store
+  lives in the container, which gets recycled. Use the plugin configuration
+  for anything permanent.
+- **The model writes the handoff** and can miss something. That is why the new
+  session is told to read the previous one before assuming anything.
+- **The follow-up waits for the current turn to finish**, so the handoff sees
+  the whole conversation.
+
+## Verification status
+
+| What | Status |
+|---|---|
+| Types (`tsc`) and `claude plugin validate` | ✅ pass |
+| Tests with the simulated engine (`claude plugin test`): 21 cases | ✅ pass, also in CI |
+| Real end-to-end follow-up from a cloud session | ✅ works (tested as `relevo`, the Spanish predecessor of this mod) |
+| Same environment, repository, branch and tags; nested in the same sidebar section; previous session renamed; new session sums up and waits | ✅ checked with `get_session` |
+| Band and panel in the claude.ai app on a cloud session | ❌ not drawn: no app connected to the session |
+| Threshold warning as a note to Claude | ⏳ tested with the simulated engine only |
+| Sessions on your own computer (Remote Control) | ⏳ not supported yet |
+| Mobile app | ⚠️ not verified |
+
+## Development
+
+```
+claude plugin validate .
+claude plugin test .
+```
+
+No credentials are needed for either; CI runs both on every push and pull
+request.
+
+| File | Contents |
+|---|---|
+| `.claude-plugin/plugin.json` | Manifest and options (`userConfig`). |
+| `.claude-plugin/marketplace.json` | Makes this repository a marketplace. |
+| `types/index.d.ts` | State contract (`$.state`) and option types. |
+| `hooks/hooks.json` | Names the hooks module. |
+| `hooks/register.tsx` | Hooks: start, connections, turns, compaction, `/follow-up`, band and panel; the follow-up flow. |
+| `hooks/logic.ts` | Pure logic: options, command parsing, reading `get_session`, git checks, titles, handoff and `create_session` arguments. |
+| `hooks/follow-up.test.tsx` | Tests. |
+
+Each change that reaches `main` bumps `version` in `plugin.json` and adds a line
+to [CHANGELOG.md](CHANGELOG.md).
