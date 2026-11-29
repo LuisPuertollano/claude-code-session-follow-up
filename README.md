@@ -57,7 +57,9 @@ flowchart TD
      detached HEAD (a fresh branch with nothing of its own is fine: the new
      session starts from the remote branch that holds it and keeps the name),
    - `git stash` entries (can be turned off),
-   - the server's own `unpushed_work` flag.
+   - the server's own `unpushed_work` flag,
+   - the branch the new session would clone not being on GitHub (checked with
+     `git ls-remote`).
 3. **Writes the handoff automatically**, with `$.model.fork`: a side question
    about the current conversation that adds nothing to it and does not compact
    it. The handoff has fixed sections (goal, current state, decisions, user
@@ -265,10 +267,10 @@ this way stays on that computer: it does not reach cloud sessions.
 | What | Status |
 |---|---|
 | Types (`tsc`) and `claude plugin validate` | ✅ pass |
-| Tests with the simulated engine (`claude plugin test`): 36 cases | ✅ pass, also in CI |
+| Tests with the simulated engine (`claude plugin test`): 40 cases | ✅ pass, also in CI |
 | Real end-to-end follow-up from a cloud session | ✅ works (tested as `relevo`, the Spanish predecessor of this mod) |
 | The “New session” button blocks on a branch not on GitHub, in the desktop app | ✅ checked (0.2.2); 0.2.3 lets a fresh branch with nothing of its own through |
-| The “New session” button end to end in the desktop app, cloud session, 0.2.3 | ✅ “Chat session · part 2” created from a fresh branch; the previous one renamed “… · part 1 → continued in part 2” (29-11-2026) |
+| The “New session” button end to end in the desktop app, cloud session, 0.2.3 | ⚠️ “Chat session · part 2” was created and the previous one renamed, but the new session could not start: its branch was not on GitHub. Fixed in 0.2.4; to check again |
 | Same environment, repository, branch and tags; nested in the same sidebar section; previous session renamed; new session sums up and waits | ✅ checked with `get_session` |
 | Band and panel in the Claude desktop app on a cloud session | ✅ drawn, with the dropdowns (29-11-2026) |
 | Band and panel in one older cloud session started from the mobile app | ❌ no app connected; cause not confirmed |

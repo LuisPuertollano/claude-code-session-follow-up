@@ -248,6 +248,10 @@ export type GitState = {
   onRemote?: string
 }
 
+/** Whether a tracked ref (`origin/x`) is this same branch on the remote, not another one such as main. */
+export const sameBranch = (tracked: string, branch: string): boolean =>
+  tracked.replace(/^[^/]+\//, '') === branch
+
 /** The remote branch to start from, out of `git branch -r --contains HEAD` lines: main or master first. */
 export const pickRemoteBranch = (lines: readonly string[]): string | undefined => {
   const names = lines

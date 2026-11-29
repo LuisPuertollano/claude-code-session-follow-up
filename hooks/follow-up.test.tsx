@@ -14,6 +14,7 @@ import {
   merge,
   parseCommand,
   pickRemoteBranch,
+  sameBranch,
   partOf,
   partsInList,
   repoCandidates,
@@ -44,7 +45,7 @@ const GET_SESSION = {
 
 const text = (x: unknown) => ({ content: [{ type: 'text' as const, text: JSON.stringify(x) }], isError: false })
 
-type Git = Partial<Record<'status' | 'branch' | 'upstream' | 'ahead' | 'stash' | 'contains', string | null>>
+type Git = Partial<Record<'status' | 'branch' | 'upstream' | 'ahead' | 'stash' | 'contains' | 'lsRemote', string | null>>
 
 const CLEAN: Git = { status: '', branch: 'current-branch', upstream: 'origin/current-branch', ahead: '0', stash: '' }
 
@@ -62,6 +63,11 @@ const gitAnswer = (argv: readonly string[], g: Git) => {
   if (a.startsWith('rev-list')) return ok(`${g.ahead}\n`)
   if (a === 'stash list') return ok(g.stash)
   if (a.startsWith('branch -r --contains HEAD')) return ok(g.contains ?? '')
+  if (a.startsWith('ls-remote')) {
+    return g.lsRemote === 'missing'
+      ? { exitCode: 2, stdout: '', stderr: '', isStdoutTruncated: false, isStderrTruncated: false }
+      : ok('0123abcd\trefs/heads/x\n')
+  }
   return ok('')
 }
 
@@ -598,4 +604,37 @@ test('toasts do not repeat the plugin name the app already shows', async ($, on)
   await start($)
   await command($, '')
   expect(m.toasts.some(t => t.startsWith('follow-up:'))).toBe(false)
+})
+
+// ── 0.2.4: a branch made from main tracks origin/main ───────────────────────
+
+test('tracking another remote branch is not being on the remote', () => {
+  expect(sameBranch('origin/claude/x', 'claude/x')).toBe(true)
+  expect(sameBranch('origin/main', 'claude/x')).toBe(false)
+})
+
+test('a fresh branch made from origin/main starts the new session from main, under its own name', async ($, on) => {
+  const m = mount(on, {
+    git: { branch: 'claude/admiring', upstream: 'origin/main', contains: 'origin/HEAD\norigin/main\n' },
+  })
+  await start($)
+  const r = await command($, '')
+  expect(r.text).toContain('New session created')
+  const create = m.calls.find(c => c.tool === 'create_session')?.args ?? {}
+  expect(create.source_revision).toBe('main')
+  expect(create.outcome_branch).toBe('claude/admiring')
+})
+
+test('a branch made from origin/main with commits of its own blocks', async ($, on) => {
+  const m = mount(on, { git: { branch: 'claude/work', upstream: 'origin/main', contains: '' } })
+  await start($)
+  expect((await command($, '')).text).toContain('is not pushed')
+  expect(m.calls.some(c => c.tool === 'create_session')).toBe(false)
+})
+
+test('a branch git believes pushed but missing on GitHub blocks before creating anything', async ($, on) => {
+  const m = mount(on, { git: { lsRemote: 'missing' } })
+  await start($)
+  expect((await command($, '')).text).toContain('is not on GitHub')
+  expect(m.calls.some(c => c.tool === 'create_session')).toBe(false)
 })

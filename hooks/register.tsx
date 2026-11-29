@@ -27,6 +27,7 @@ import {
   partsInList,
   parseCommand,
   pickRemoteBranch,
+  sameBranch,
   readSession,
   repoCandidates,
   repoSlug,
@@ -107,7 +108,10 @@ async function readGit($: E, folder: string): Promise<GitState | undefined> {
     const branch = await git($, folder, ['rev-parse', '--abbrev-ref', 'HEAD'])
     const upstream = await git($, folder, ['rev-parse', '--abbrev-ref', '--symbolic-full-name', '@{u}'])
     const stash = await git($, folder, ['stash', 'list'])
-    const tracks = upstream.exitCode === 0 && upstream.stdout.trim() !== ''
+    const name = branch.stdout.trim()
+    // A branch made from origin/main tracks origin/main: that is not this branch on the remote.
+    const tracked = upstream.exitCode === 0 ? upstream.stdout.trim() : ''
+    const tracks = tracked !== '' && sameBranch(tracked, name)
     const ahead = tracks ? await git($, folder, ['rev-list', '--count', '@{u}..HEAD']) : undefined
     const holders = tracks
       ? undefined
@@ -116,8 +120,8 @@ async function readGit($: E, folder: string): Promise<GitState | undefined> {
       folder,
       isRepo: true,
       porcelain: status.stdout,
-      branch: branch.stdout.trim(),
-      upstream: tracks ? upstream.stdout.trim() : undefined,
+      branch: name,
+      upstream: tracks ? tracked : undefined,
       ahead: ahead?.exitCode === 0 ? Number(ahead.stdout.trim()) || 0 : 0,
       stash: stash.stdout.split('\n').filter(l => l.trim()).length,
       onRemote: holders?.exitCode === 0 ? pickRemoteBranch(holders.stdout.split('\n')) : undefined,
@@ -163,6 +167,12 @@ async function checkGit(
     if (i === 0 && found.branch && found.branch !== 'HEAD') {
       branch = found.branch
       if (!found.upstream && found.onRemote) sourceBranch = found.onRemote
+      // The new session clones this from GitHub: make sure it is really there.
+      const clone = sourceBranch ?? branch
+      const there = await git($, found.folder, ['ls-remote', '--exit-code', '--heads', 'origin', clone])
+      if (there.exitCode === 2) {
+        reasons.push(`${found.folder}: branch “${clone}” is not on GitHub, so the new session could not start from it.`)
+      }
     }
   }
   return { reasons, branch, sourceBranch, notes }
