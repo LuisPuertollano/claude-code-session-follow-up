@@ -1,12 +1,15 @@
 import type { On } from 'claude-code'
-import { expect, test } from 'claude-code/testing'
+import { expect, mock, test } from 'claude-code/testing'
 import type { Engine } from 'claude-code/testing'
 
 import {
+  backgroundArgs,
+  backgroundId,
   baseOptions,
   childTags,
   createArgs,
   createdId,
+  folderName,
   gitReasons,
   merge,
   parseCommand,
@@ -60,11 +63,16 @@ const gitAnswer = (argv: readonly string[], g: Git) => {
 type Call = { server: string; tool: string; args: Record<string, unknown> }
 
 /** The fake engine: what sits beneath the mod for every call it makes. */
-const mount = (on: On, o: { git?: Git; percent?: number; create?: unknown; paneUndrawn?: boolean } = {}) => {
+const mount = (
+  on: On,
+  o: { git?: Git; percent?: number; create?: unknown; paneUndrawn?: boolean; local?: boolean; bgOutput?: string } = {},
+) => {
   const calls: Call[] = []
   const toasts: string[] = []
   const forks: unknown[] = []
   const store = new Map<string, unknown>()
+  const spawned: (readonly string[])[] = []
+  const renamed: string[] = []
 
   on('command.register', () => ({ value: { command: 'follow-up' } }))
   on('session.start', (_, e) => ({ cwd: e.cwd }))
@@ -90,19 +98,32 @@ const mount = (on: On, o: { git?: Git; percent?: number; create?: unknown; paneU
   on('ui.open', () => ({
     value: o.paneUndrawn ? { isPlaced: false as const, reason: 'no-surface' } : { isPlaced: true as const },
   }))
-  on('process.run', (_, e) => ({ value: gitAnswer(e.argv, { ...CLEAN, ...o.git }) }))
+  on('session.id', () => ({ value: 'parent-0000' }))
+  on('session.info', () => ({ value: { transcriptPath: '/home/me/.claude/projects/p/parent-0000.jsonl', platform: 'linux' } }))
+  on('command.run', { command: 'rename' }, (_, e) => {
+    renamed.push(e.args)
+    return { text: 'renamed' }
+  })
+  on('process.run', (_, e) => {
+    if (e.argv[1] === '--bg') {
+      spawned.push(e.argv)
+      const out = o.bgOutput ?? 'Started in the background: 1b9d6bcd-bbfd-4b2d-9b5d-ab8dfbbd4bed'
+      return { value: { exitCode: 0, stdout: out, stderr: '', isStdoutTruncated: false, isStderrTruncated: false } }
+    }
+    return { value: gitAnswer(e.argv, { ...CLEAN, ...o.git }) }
+  })
   on('model.fork', (_, e) => {
     forks.push(e)
     return { value: { isAnswered: true, text: '## Goal\nTry the follow-up.', usage: {} } as never }
   })
   on('mcp.call', (_, e) => {
     calls.push(e)
-    if (e.tool === 'get_session') return { value: text(GET_SESSION) }
+    if (e.tool === 'get_session') return o.local ? { deny: 'server not connected' } : { value: text(GET_SESSION) }
     if (e.tool === 'create_session') return { value: text(o.create ?? { ccr: { id: CHILD_ID } }) }
     return { value: text({ ok: true }) }
   })
 
-  return { calls, toasts, forks, store }
+  return { calls, toasts, forks, store, spawned, renamed }
 }
 
 const start = ($: Engine) => $.session.start({ cwd: '/home/user/project', surface: 'desktop', isInteractive: true })
@@ -384,4 +405,52 @@ test('/follow-up options says when no app draws the panel', async ($, on) => {
   mount(on, { paneUndrawn: true })
   await start($)
   expect((await command($, 'options')).text).toContain('no app is drawing it')
+})
+
+// ── Local sessions ──────────────────────────────────────────────────────────
+
+const BG_ID = '1b9d6bcd-bbfd-4b2d-9b5d-ab8dfbbd4bed'
+
+test('local helpers: folder name, background argv and id', () => {
+  expect(folderName('/home/me/projects/api/')).toBe('api')
+  expect(folderName('C:\\Users\\me\\Claude-Cowork')).toBe('Claude-Cowork')
+  const argv = backgroundArgs('claude', 'api · part 2', {
+    parentId: 'p1',
+    transcriptPath: '/t.jsonl',
+    handoff: 'H',
+    start: 'wait',
+    part: 2,
+  })
+  expect(argv.slice(0, 4)).toEqual(['claude', '--bg', '--name', 'api · part 2'])
+  expect(argv[5]).toContain('/t.jsonl')
+  expect(backgroundId(`Started ${BG_ID}`)).toBe(BG_ID)
+  expect(backgroundId('session id: abc123xyz')).toBe('abc123xyz')
+  expect(backgroundId('nothing here')).toBeUndefined()
+})
+
+test('without the session server, the new session starts in the background, same folder, no push needed', async ($, on) => {
+  const m = mount(on, { local: true, git: { status: ' M dirty.ts\n' } })
+  const clock = mock.clock(on)
+  await start($)
+
+  const r = await command($, '')
+  await clock.advance(1000)
+
+  expect(r.text).not.toContain('Could not rename')
+  expect(r.text).toContain('New local session created')
+  expect(r.text).toContain(`claude attach ${BG_ID}`)
+  expect(m.calls.map(c => c.tool)).toEqual(['get_session'])
+  expect(m.spawned).toHaveLength(1)
+  expect(m.spawned[0]?.slice(0, 4)).toEqual(['claude', '--bg', '--name', 'project · part 2'])
+  expect(m.renamed).toEqual(['project · part 1 → continued in part 2'])
+  expect(m.store.get('local-titles')).toEqual({
+    'parent-0000': 'project · part 1 → continued in part 2',
+    [BG_ID]: 'project · part 2',
+  })
+})
+
+test('status says whether the session server is reachable', async ($, on) => {
+  mount(on, { local: true })
+  await start($)
+  expect((await command($, 'status')).text).toContain('not reachable (local session')
 })

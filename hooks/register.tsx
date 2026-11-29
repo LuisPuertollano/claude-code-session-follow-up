@@ -12,11 +12,14 @@ import {
   SESSION_URL,
   STARTS,
   THRESHOLDS,
+  backgroundArgs,
+  backgroundId,
   baseOptions,
   createArgs,
   createdId,
   describeOptions,
   describePhase,
+  folderName,
   gitReasons,
   jsonOf,
   merge,
@@ -33,6 +36,8 @@ type E = EngineInterface
 
 const PANE = 'follow-up'
 const SET_KEY = 'options-set'
+/** Local session titles this mod set, by session id: a local session cannot read its own title. */
+const TITLES_KEY = 'local-titles'
 
 const IDLE: Phase = { kind: 'idle' }
 const phase = atom({ plugin: 'follow-up', key: 'phase' } as const, IDLE, { shape: 'phase-1' })
@@ -164,11 +169,9 @@ async function followUp($: E, base: Options): Promise<string> {
     let answer
     try {
       answer = await $.mcp.call(SERVER, 'get_session', {})
-    } catch (err) {
-      return await fail(
-        $,
-        `Cannot reach the ${SERVER} server: follow-up only works in Claude Code cloud sessions for now. (${String(err)})`,
-      )
+    } catch {
+      // No session server: a session on your own computer.
+      return await followUpLocal($, o)
     }
     if (answer.isError) return await fail($, `get_session failed: ${textOf(answer.content).slice(0, 400)}`)
     const read_ = readSession(jsonOf(answer.content))
@@ -248,6 +251,80 @@ async function followUp($: E, base: Options): Promise<string> {
   } catch (err) {
     return await fail($, `Unexpected error: ${String(err)}`)
   }
+}
+
+/** Renames this local session with /rename once the running command has finished. */
+function renameLater($: E, title: string): void {
+  $.clock.after(500, () => {
+    void $.command.run({ command: 'rename', args: title } as never).catch(() => {
+      $.ui.log(`follow-up: could not rename this session to “${title}”; use /rename.`)
+    })
+  })
+}
+
+/** Runs `claude --bg …`; on Windows a bare `claude` may be a `.cmd` shim, so that is tried too. */
+async function startBackground($: E, argv: string[], cwd: string) {
+  try {
+    return await $.process.run(argv, { cwd, timeoutMs: 120_000 })
+  } catch (err) {
+    const { platform } = await $.session.info()
+    const first = argv[0] ?? 'claude'
+    if (platform !== 'windows' || first.endsWith('.cmd')) throw err
+    return await $.process.run([`${first}.cmd`, ...argv.slice(1)], { cwd, timeoutMs: 120_000 })
+  }
+}
+
+/**
+ * A session on your own computer: the new one is a background session in the
+ * same folder. It shares the folder, so nothing has to be pushed first.
+ */
+async function followUpLocal($: E, o: Options): Promise<string> {
+  await setPhase($, { kind: 'writing' })
+  const handoff = await $.model.fork(
+    o.handoffEffort === 'session' ? { prompt: HANDOFF_REQUEST } : { prompt: HANDOFF_REQUEST, effort: o.handoffEffort },
+  )
+  if (!handoff.isAnswered) {
+    const detail = 'status' in handoff && handoff.status ? ` ${handoff.status}` : ''
+    return await fail($, `Could not write the handoff (${handoff.reason}${detail}).`)
+  }
+  if (!handoff.text.trim()) return await fail($, 'The handoff came back empty.')
+
+  await setPhase($, { kind: 'creating' })
+  const root = await $.session.root()
+  const id = await $.session.id()
+  const { transcriptPath } = await $.session.info()
+  const stored = await $.store.get(TITLES_KEY)
+  const known: Record<string, string> = stored && typeof stored === 'object' ? (stored as Record<string, string>) : {}
+  const t = titles(known[id] ?? folderName(root))
+  const data = { parentId: id, transcriptPath, handoff: handoff.text, start: o.newSessionStart, part: t.part }
+
+  let run
+  try {
+    run = await startBackground($, backgroundArgs(o.claudeCommand, t.child, data), root)
+  } catch (err) {
+    return await fail($, `Could not start “${o.claudeCommand} --bg” here: ${String(err)}`)
+  }
+  if (run.exitCode !== 0) {
+    return await fail($, `“${o.claudeCommand} --bg” failed: ${(run.stderr || run.stdout).trim().slice(0, 400)}`)
+  }
+  const childId = backgroundId(`${run.stdout}\n${run.stderr}`)
+  const notes: string[] = []
+  if (!childId) notes.push(`Could not read the new session's id; \`claude agents\` lists it. Output: ${run.stdout.trim().slice(0, 200)}`)
+
+  await $.store.set(TITLES_KEY, { ...known, [id]: t.parent, ...(childId ? { [childId]: t.child } : {}) })
+  // A command cannot run another while it holds the turn: rename right after.
+  if (o.renamePrevious) renameLater($, t.parent)
+
+  const child = { id: childId ?? '?', title: t.child, local: true }
+  await setPhase($, { kind: 'done', child, notes })
+  $.ui.log(`follow-up · continued in “${child.title}” (background session ${child.id})`)
+  $.ui.toast(`New session created: ${child.title}`)
+  return [
+    `New local session created in the background: “${child.title}”`,
+    childId ? `Open it with: claude attach ${childId}   (or \`claude agents\`)` : 'Open it from `claude agents`.',
+    'This session stays as it is, not compacted; the new one knows where its transcript is.',
+    ...notes.map(n => `Note: ${n}`),
+  ].join('\n')
 }
 
 async function readContext($: E): Promise<number | null> {
@@ -360,8 +437,15 @@ export const register: Register = (on, opts) => {
         const o = await read($, options)
         const c = await read($, context)
         const surfaces = await $.session.surfaces()
+        let server = 'reachable (cloud session)'
+        try {
+          await $.mcp.call(SERVER, 'get_session', {})
+        } catch {
+          server = 'not reachable (local session: the new session starts with claude --bg)'
+        }
         return {
           text: [
+            `Session server (${SERVER}): ${server}`,
             `Context: ${c ?? '–'} %`,
             `State: ${describePhase(p)}`,
             `Connected apps: ${surfaces.length ? surfaces.join(', ') : 'none'}`,
@@ -425,11 +509,14 @@ export const register: Register = (on, opts) => {
             void openPanel($)
           }}
         />
-        {p.kind === 'done' && (
-          <Text>
-            → <Link href={p.child.url} label={p.child.title} />
-          </Text>
-        )}
+        {p.kind === 'done' &&
+          (p.child.url ? (
+            <Text>
+              → <Link href={p.child.url} label={p.child.title} />
+            </Text>
+          ) : (
+            <Text>→ claude attach {p.child.id}</Text>
+          ))}
       </Box>
     )
   })
@@ -499,11 +586,16 @@ export const register: Register = (on, opts) => {
           <Text>State: {describePhase(p)}</Text>
           {p.kind === 'blocked' && p.reasons.map(r => <Text color="warning">• {r}</Text>)}
           {p.kind === 'error' && <Text color="error">{p.message}</Text>}
-          {p.kind === 'done' && (
-            <Text>
-              Continues in <Link href={p.child.url} label={p.child.title} />
-            </Text>
-          )}
+          {p.kind === 'done' &&
+            (p.child.url ? (
+              <Text>
+                Continues in <Link href={p.child.url} label={p.child.title} />
+              </Text>
+            ) : (
+              <Text>
+                Continues in “{p.child.title}”: claude attach {p.child.id}
+              </Text>
+            ))}
           {p.kind === 'done' && p.notes.map(n => <Text color="warning">• {n}</Text>)}
         </Box>
 
