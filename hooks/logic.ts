@@ -1,9 +1,10 @@
 // Pure logic: nothing here touches `$`, so all of it is tested without an engine.
 
-import type { Effort, Mode, Options, Phase, Start } from '../types'
+import type { Child, Effort, Mode, Nest, Options, Phase, Start } from '../types'
 
 export const SERVER = 'claude-code-remote'
 export const PARENT_TAG = 'follow-up-of:'
+export const ROOT_TAG = 'follow-up-root:'
 export const SESSION_URL = 'https://claude.ai/code/'
 const TITLE_MAX = 500
 
@@ -13,6 +14,7 @@ export const MODES: readonly Mode[] = ['manual', 'warn', 'intercept']
 export const THRESHOLDS: readonly number[] = [50, 60, 70, 75, 80, 85, 90]
 export const EFFORTS: readonly Effort[] = ['session', 'low', 'medium', 'high']
 export const STARTS: readonly Start[] = ['wait', 'continue']
+export const NESTS: readonly Nest[] = ['first', 'previous']
 
 export const MODE_DESCRIPTION: Record<Mode, string> = {
   manual: 'only the button and /follow-up',
@@ -38,6 +40,7 @@ export const baseOptions = (o: Record<string, unknown> = {}): Options => ({
   handoffEffort: oneOf(EFFORTS, o.handoff_effort, 'session'),
   newSessionStart: oneOf(STARTS, o.new_session_start, 'wait'),
   blockOnStash: onOff(o.block_on_stash, true),
+  nestUnder: oneOf(NESTS, o.nest_under, 'first'),
   claudeCommand: typeof o.claude_command === 'string' && o.claude_command.trim() ? o.claude_command.trim() : 'claude',
 })
 
@@ -52,6 +55,7 @@ export const merge = (base: Options, set: unknown): Options => {
     handoffEffort: oneOf(EFFORTS, s.handoffEffort, base.handoffEffort),
     newSessionStart: oneOf(STARTS, s.newSessionStart, base.newSessionStart),
     blockOnStash: onOff(s.blockOnStash, base.blockOnStash),
+    nestUnder: oneOf(NESTS, s.nestUnder, base.nestUnder),
     claudeCommand: base.claudeCommand,
   }
 }
@@ -60,6 +64,7 @@ export const merge = (base: Options, set: unknown): Options => {
 
 export type Command =
   | { kind: 'follow-up' }
+  | { kind: 'here' }
   | { kind: 'panel' }
   | { kind: 'status' }
   | { kind: 'reset' }
@@ -68,6 +73,7 @@ export type Command =
 
 export const HELP = [
   '/follow-up                      start the new session now',
+  '/follow-up here                 start it under this session, not the first one',
   '/follow-up options              open the panel with the dropdowns',
   '/follow-up status               context, state, options and connected apps',
   '/follow-up mode manual|warn|intercept',
@@ -76,6 +82,7 @@ export const HELP = [
   '/follow-up effort session|low|medium|high',
   '/follow-up start wait|continue  what the new session does first',
   '/follow-up stash on|off         block on a pending git stash',
+  '/follow-up nest first|previous  put new sessions under the first session or the previous one',
   '/follow-up reset                back to the plugin configuration',
 ].join('\n')
 
@@ -87,6 +94,8 @@ export const parseCommand = (args: string): Command => {
     case '':
     case 'now':
       return { kind: 'follow-up' }
+    case 'here':
+      return { kind: 'here' }
     case 'options':
     case 'panel':
       return { kind: 'panel' }
@@ -110,6 +119,8 @@ export const parseCommand = (args: string): Command => {
       return EFFORTS.includes(value as Effort)
         ? { kind: 'set', change: { handoffEffort: value as Effort } }
         : bad('effort')
+    case 'nest':
+      return NESTS.includes(value as Nest) ? { kind: 'set', change: { nestUnder: value as Nest } } : bad('nest')
     case 'start':
       return STARTS.includes(value as Start)
         ? { kind: 'set', change: { newSessionStart: value as Start } }
@@ -127,6 +138,7 @@ export const describeOptions = (o: Options): string =>
     `handoff effort: ${o.handoffEffort}`,
     `new session start: ${o.newSessionStart}`,
     `block on git stash: ${o.blockOnStash ? 'on' : 'off'}`,
+    `new sessions go under: ${o.nestUnder === 'first' ? 'the first session' : 'the previous session'}`,
   ].join('\n')
 
 export const describePhase = (p: Phase): string => {
@@ -139,6 +151,8 @@ export const describePhase = (p: Phase): string => {
       return 'writing the handoff…'
     case 'creating':
       return 'creating the new session…'
+    case 'waiting':
+      return 'waiting for the first session to create it…'
     case 'blocked':
       return 'blocked: there is unpushed work'
     case 'error':
@@ -376,6 +390,8 @@ export type ChildData = {
   handoff: string
   start: Start
   part: number
+  /** The first session of the chain; the parent's own when absent. */
+  rootId?: string
 }
 
 export const childSystemPrompt = (d: ChildData): string =>
@@ -399,10 +415,18 @@ export const childPrompt = (d: ChildData): string => {
   return `Handoff from the previous session (${SESSION_URL}${d.parent.id}):\n\n${d.handoff.trim()}\n\n---\n${close}`
 }
 
-export const childTags = (parent: CurrentSession): string[] => {
-  const own = `${PARENT_TAG}${parent.id}`.slice(0, 128)
-  const inherited = parent.tags.filter(t => !t.startsWith(PARENT_TAG))
-  return [...new Set([...inherited, own])]
+/** The first session of this session's chain, from the tags a follow-up gave it; undefined when it is the first. */
+export const rootOf = (s: CurrentSession): string | undefined => {
+  const root = s.tags.find(t => t.startsWith(ROOT_TAG))
+  if (root) return root.slice(ROOT_TAG.length)
+  const parent = s.tags.find(t => t.startsWith(PARENT_TAG))
+  return parent ? parent.slice(PARENT_TAG.length) : undefined
+}
+
+export const childTags = (parent: CurrentSession, rootId?: string): string[] => {
+  const root = rootId ?? rootOf(parent) ?? parent.id
+  const inherited = parent.tags.filter(t => !t.startsWith(PARENT_TAG) && !t.startsWith(ROOT_TAG))
+  return [...new Set([...inherited, `${PARENT_TAG}${parent.id}`.slice(0, 128), `${ROOT_TAG}${root}`.slice(0, 128)])]
 }
 
 export const createArgs = (d: ChildData, title: string): Record<string, unknown> => {
@@ -410,7 +434,7 @@ export const createArgs = (d: ChildData, title: string): Record<string, unknown>
     title,
     prompt: childPrompt(d),
     append_system_prompt: childSystemPrompt(d),
-    tags: childTags(d.parent),
+    tags: childTags(d.parent, d.rootId),
   }
   if (d.parent.environment) args.environment_id = d.parent.environment
   const repo = d.parent.repos[0]
@@ -493,3 +517,64 @@ export const optionsMenu = (o: Options): string =>
     '',
     'Back to the plugin configuration: /follow-up reset',
   ].join('\n')
+
+/** “X · part N → continued in part K”: the title of a session whose follow-up is part K. */
+export const continuedTitle = (current: string, next: number): string => {
+  const noArrow = current.replace(RE_CONTINUED, '').trim() || 'Session'
+  const n = partOf(noArrow) ?? 1
+  const base = noArrow.replace(RE_PART, '').trim() || 'Session'
+  const tail = ` · part ${n} → continued in part ${next}`
+  return base.length + tail.length <= TITLE_MAX ? base + tail : base.slice(0, TITLE_MAX - tail.length - 1) + '…' + tail
+}
+
+// ── Asking the first session to create the next part ───────────────────────
+
+export type FollowUpRequest = {
+  v: 1
+  requestId: string
+  rootId: string
+  requester: CurrentSession
+  handoff: string
+  start: Start
+}
+
+export type FollowUpReply =
+  | { v: 1; requestId: string; ok: true; child: Child; part: number; rootTitle: string }
+  | { v: 1; requestId: string; ok: false; message: string }
+
+const REQ = ['<<follow-up-request>>', '<</follow-up-request>>'] as const
+const REP = ['<<follow-up-reply>>', '<</follow-up-reply>>'] as const
+
+const wrap = (tags: readonly [string, string], from: string, body: unknown): string =>
+  `Automatic message from the follow-up mod of session ${from}. If you can read it, the follow-up mod is not loaded in this session: ignore it, do nothing and do not reply.\n${tags[0]}${JSON.stringify(body)}${tags[1]}`
+
+const unwrap = (tags: readonly [string, string], text: string): unknown => {
+  const a = text.indexOf(tags[0])
+  const b = text.indexOf(tags[1], a + 1)
+  if (a < 0 || b < 0) return undefined
+  try {
+    return JSON.parse(text.slice(a + tags[0].length, b))
+  } catch {
+    return undefined
+  }
+}
+
+export const encodeRequest = (r: FollowUpRequest): string => wrap(REQ, r.requester.id, r)
+export const encodeReply = (from: string, r: FollowUpReply): string => wrap(REP, from, r)
+
+export const decodeRequest = (text: string): FollowUpRequest | undefined => {
+  const r = obj(unwrap(REQ, text))
+  const requester = obj(r.requester)
+  return r.v === 1 && typeof r.requestId === 'string' && typeof r.rootId === 'string' && typeof requester.id === 'string' &&
+    typeof r.handoff === 'string'
+    ? (r as unknown as FollowUpRequest)
+    : undefined
+}
+
+export const decodeReply = (text: string): FollowUpReply | undefined => {
+  const r = obj(unwrap(REP, text))
+  if (r.v !== 1 || typeof r.requestId !== 'string') return undefined
+  if (r.ok === true && typeof obj(r.child).id === 'string' && typeof r.part === 'number') return r as unknown as FollowUpReply
+  if (r.ok === false && typeof r.message === 'string') return r as unknown as FollowUpReply
+  return undefined
+}

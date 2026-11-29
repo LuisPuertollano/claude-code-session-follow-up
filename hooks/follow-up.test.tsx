@@ -6,6 +6,12 @@ import {
   backgroundArgs,
   backgroundId,
   baseOptions,
+  continuedTitle,
+  decodeReply,
+  decodeRequest,
+  encodeReply,
+  encodeRequest,
+  rootOf,
   childTags,
   createArgs,
   createdId,
@@ -87,6 +93,9 @@ const mount = (
     repos?: string[]
     notRepos?: string[]
     children?: string[]
+    self?: unknown
+    now?: boolean
+    sessions?: Record<string, unknown>
   } = {},
 ) => {
   const calls: Call[] = []
@@ -95,6 +104,7 @@ const mount = (
   const store = new Map<string, unknown>()
   const spawned: (readonly string[])[] = []
   const renamed: string[] = []
+  const sent: { to: string; message: string }[] = []
 
   on('command.register', () => ({ value: { command: 'follow-up' } }))
   on('session.start', (_, e) => ({ cwd: e.cwd }))
@@ -120,6 +130,7 @@ const mount = (
   on('ui.open', () => ({
     value: o.paneUndrawn ? { isPlaced: false as const, reason: 'no-surface' } : { isPlaced: true as const },
   }))
+  if (o.now) on('clock.now', () => ({ value: 1_700_000_000_000 }))
   on('session.id', () => ({ value: 'parent-0000' }))
   on('session.info', () => ({ value: { transcriptPath: '/home/me/.claude/projects/p/parent-0000.jsonl', platform: 'linux' } }))
   on('command.run', { command: 'rename' }, (_, e) => {
@@ -143,6 +154,15 @@ const mount = (
   })
   on('mcp.call', (_, e) => {
     calls.push(e)
+    if (e.tool === 'send_message') {
+      sent.push({ to: String(e.args.session_id), message: String(e.args.message) })
+      return { value: text({ ok: true }) }
+    }
+    if (e.tool === 'get_session' && typeof e.args.session_id === 'string') {
+      const one = o.sessions?.[e.args.session_id]
+      return one ? { value: text(one) } : { value: { content: [{ type: 'text' as const, text: 'not found' }], isError: true } }
+    }
+    if (e.tool === 'get_session' && o.self) return { value: text(o.self) }
     if (e.tool === 'get_session') {
       if (o.local) return { deny: 'server not connected' }
       const sources = (o.repos ?? [REPO]).map(url => ({ git_repository: { url } }))
@@ -153,7 +173,7 @@ const mount = (
     return { value: text({ ok: true }) }
   })
 
-  return { calls, toasts, forks, store, spawned, renamed }
+  return { calls, toasts, forks, store, spawned, renamed, sent }
 }
 
 const start = ($: Engine) => $.session.start({ cwd: '/home/user/project', surface: 'desktop', isInteractive: true })
@@ -244,10 +264,14 @@ test('the new session inherits environment, repository, branch and tags, and can
   expect(args.source_url).toBe(REPO)
   expect(args.source_revision).toBe('current-branch')
   expect(args.outcome_branch).toBe('current-branch')
-  expect(args.tags).toEqual([`follow-up-of:${PARENT_ID}`])
+  expect(args.tags).toEqual([`follow-up-of:${PARENT_ID}`, `follow-up-root:${PARENT_ID}`])
   expect(String(args.append_system_prompt)).toContain(`session_id "${PARENT_ID}"`)
   expect(String(args.prompt)).toContain('Do nothing else')
-  expect(childTags({ ...parent, tags: ['team', 'follow-up-of:old'] })).toEqual(['team', `follow-up-of:${PARENT_ID}`])
+  expect(childTags({ ...parent, tags: ['team', 'follow-up-of:old', 'follow-up-root:first'] })).toEqual([
+    'team',
+    `follow-up-of:${PARENT_ID}`,
+    'follow-up-root:first',
+  ])
 })
 
 test('with no app to show warnings, the threshold one goes as a note for Claude', () => {
@@ -637,4 +661,156 @@ test('a branch git believes pushed but missing on GitHub blocks before creating 
   await start($)
   expect((await command($, '')).text).toContain('is not on GitHub')
   expect(m.calls.some(c => c.tool === 'create_session')).toBe(false)
+})
+
+// ── 0.3.0: every part under the first session ───────────────────────────────
+
+const ROOT_ID = 'session_01ROOTrootROOTrootROOTroot'
+const REQ_ID = 'session_01REQUESTERrequesterREQ'
+
+const session = (id: string, title: string, tags: string[] = []) => ({
+  ccr: { ...GET_SESSION.ccr, id, title, tags },
+})
+
+test('the chain root comes from the tags, and requests and answers travel as text', () => {
+  const s = readSession(session(REQ_ID, 'Mod · part 2', [`follow-up-of:${ROOT_ID}`])) as CurrentSession
+  expect(rootOf(s)).toBe(ROOT_ID)
+  expect(rootOf({ ...s, tags: [`follow-up-of:x`, `follow-up-root:${ROOT_ID}`] })).toBe(ROOT_ID)
+  expect(rootOf({ ...s, tags: [] })).toBeUndefined()
+  expect(continuedTitle('Mod · part 2', 4)).toBe('Mod · part 2 → continued in part 4')
+
+  const req = { v: 1 as const, requestId: 'r1', rootId: ROOT_ID, requester: s, handoff: 'H', start: 'wait' as const }
+  const sentText = `Message from another session:\n${encodeRequest(req)}`
+  expect(sentText).toContain('ignore it, do nothing and do not reply')
+  expect(decodeRequest(sentText)).toEqual(req)
+  expect(decodeRequest('hello')).toBeUndefined()
+  const ok = { v: 1 as const, requestId: 'r1', ok: true as const, child: { id: 'c', title: 'Mod · part 3' }, part: 3, rootTitle: 'Mod' }
+  expect(decodeReply(encodeReply(ROOT_ID, ok))).toEqual(ok)
+  expect(decodeReply(encodeRequest(req))).toBeUndefined()
+})
+
+test('a later part asks the first session instead of creating the new one itself', async ($, on) => {
+  const m = mount(on, { now: true, self: session(REQ_ID, 'Mod · part 2', [`follow-up-of:${ROOT_ID}`]) })
+  await start($)
+  const r = await command($, '')
+  expect(r.text).toContain('Asked the first session')
+  expect(m.calls.some(c => c.tool === 'create_session')).toBe(false)
+  expect(m.sent[0]?.to).toBe(ROOT_ID)
+  expect(decodeRequest(m.sent[0]?.message ?? '')?.requester.id).toBe(REQ_ID)
+  expect((await command($, 'status')).text).toContain('waiting for the first session')
+})
+
+test('with nest previous, or with /follow-up here, the new session is created under this one', async ($, on) => {
+  const m = mount(on, { self: session(REQ_ID, 'Mod · part 2', [`follow-up-of:${ROOT_ID}`]) })
+  await start($)
+  await command($, 'nest previous')
+  await command($, '')
+  const create = m.calls.find(c => c.tool === 'create_session')?.args ?? {}
+  expect(create.title).toBe('Mod · part 3')
+  expect(create.tags).toEqual([`follow-up-of:${REQ_ID}`, `follow-up-root:${ROOT_ID}`])
+  expect(m.sent).toHaveLength(0)
+})
+
+test('/follow-up here skips the first session', async ($, on) => {
+  const m = mount(on, { self: session(REQ_ID, 'Mod · part 2', [`follow-up-of:${ROOT_ID}`]) })
+  await start($)
+  await command($, 'here')
+  expect(m.calls.some(c => c.tool === 'create_session')).toBe(true)
+  expect(m.sent).toHaveLength(0)
+})
+
+test('the first session creates the next part for its chain, renames itself and answers', async ($, on) => {
+  const requester = session(REQ_ID, 'Mod · part 2', [`follow-up-of:${ROOT_ID}`, `follow-up-root:${ROOT_ID}`])
+  const m = mount(on, {
+    self: session(ROOT_ID, 'Mod · part 1 → continued in part 2'),
+    sessions: { [REQ_ID]: requester },
+    children: ['Mod · part 2'],
+  })
+  await start($)
+  const req = {
+    v: 1 as const,
+    requestId: 'r9',
+    rootId: ROOT_ID,
+    requester: { ...(readSession(requester) as CurrentSession), branch: 'feature', sourceBranch: 'main' },
+    handoff: '## Goal\nKeep going.',
+    start: 'wait' as const,
+  }
+  const got = await $.session.receive({ origin: { kind: 'peer-send-message' }, text: encodeRequest(req) } as never)
+  expect('consumed' in got && got.consumed).toContain('follow-up request')
+
+  const create = m.calls.find(c => c.tool === 'create_session')?.args ?? {}
+  expect(create.title).toBe('Mod · part 3')
+  expect(create.source_revision).toBe('main')
+  expect(create.outcome_branch).toBe('feature')
+  expect(create.tags).toEqual([`follow-up-of:${REQ_ID}`, `follow-up-root:${ROOT_ID}`])
+  expect(String(create.append_system_prompt)).toContain(REQ_ID)
+  expect(m.calls.find(c => c.tool === 'set_session_title')?.args).toEqual({
+    session_id: ROOT_ID,
+    title: 'Mod · part 1 → continued in part 3',
+  })
+  const answer = decodeReply(m.sent[0]?.message ?? '')
+  expect(m.sent[0]?.to).toBe(REQ_ID)
+  expect(answer?.ok && answer.part).toBe(3)
+})
+
+test('the first session refuses a request from outside its chain', async ($, on) => {
+  const m = mount(on, {
+    self: session(ROOT_ID, 'Mod'),
+    sessions: { [REQ_ID]: session(REQ_ID, 'Other', ['follow-up-of:session_01SOMEONEelseSOMEONEelse']) },
+  })
+  await start($)
+  const req = {
+    v: 1 as const,
+    requestId: 'r2',
+    rootId: ROOT_ID,
+    requester: readSession(session(REQ_ID, 'Other')) as CurrentSession,
+    handoff: 'H',
+    start: 'wait' as const,
+  }
+  await $.session.receive({ origin: { kind: 'peer-send-message' }, text: encodeRequest(req) } as never)
+  expect(m.calls.some(c => c.tool === 'create_session')).toBe(false)
+  const answer = decodeReply(m.sent[0]?.message ?? '')
+  expect(answer?.ok).toBe(false)
+})
+
+test('the session that asked shows the answer and renames itself', async ($, on) => {
+  const m = mount(on, { now: true, self: session(REQ_ID, 'Mod · part 2', [`follow-up-of:${ROOT_ID}`]) })
+  await start($)
+  await command($, '')
+  const req = decodeRequest(m.sent[0]?.message ?? '')
+  const ok = {
+    v: 1 as const,
+    requestId: req?.requestId ?? '',
+    ok: true as const,
+    child: { id: 'session_01NEWnewNEWnewNEW', title: 'Mod · part 3', url: 'https://claude.ai/code/session_01NEWnewNEWnewNEW' },
+    part: 3,
+    rootTitle: 'Mod · part 1',
+  }
+  const got = await $.session.receive({ origin: { kind: 'peer-send-message' }, text: encodeReply(ROOT_ID, ok) } as never)
+  expect('consumed' in got && got.consumed).toContain('follow-up answer')
+  expect(m.calls.find(c => c.tool === 'set_session_title')?.args).toEqual({
+    session_id: REQ_ID,
+    title: 'Mod · part 2 → continued in part 3',
+  })
+  expect((await command($, 'status')).text).toContain('new session created: Mod · part 3')
+})
+
+test('without an answer, it offers to create the session here', async ($, on) => {
+  mount(on, { self: session(REQ_ID, 'Mod · part 2', [`follow-up-of:${ROOT_ID}`]) })
+  const clock = mock.clock(on)
+  await start($)
+  await command($, '')
+  await clock.advance(240_000)
+  expect((await command($, 'status')).text).toContain('the last attempt failed')
+  const ui = await $.ui.mount({ ...PANEL, surface: 'desktop' } as never)
+  expect(await ui.find({ type: 'Button', key: 'here' })).toBeDefined()
+  await ui.unmount()
+})
+
+test('other messages pass through untouched', async ($, on) => {
+  mount(on)
+  on('session.receive', (_, e) => ({ text: e.text }))
+  await start($)
+  const got = await $.session.receive({ origin: { kind: 'peer-send-message' }, text: 'just a note' } as never)
+  expect('consumed' in got).toBe(false)
 })

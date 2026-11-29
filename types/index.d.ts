@@ -1,6 +1,8 @@
 export type Mode = 'manual' | 'warn' | 'intercept'
 export type Effort = 'session' | 'low' | 'medium' | 'high'
 export type Start = 'wait' | 'continue'
+/** Where a new session goes: under the first session of the chain, or under the previous one. */
+export type Nest = 'first' | 'previous'
 
 export type Options = {
   mode: Mode
@@ -9,6 +11,7 @@ export type Options = {
   handoffEffort: Effort
   newSessionStart: Start
   blockOnStash: boolean
+  nestUnder: Nest
   claudeCommand: string
 }
 
@@ -20,6 +23,7 @@ export type Phase =
   | { kind: 'checking' }
   | { kind: 'writing' }
   | { kind: 'creating' }
+  | { kind: 'waiting'; rootId: string; requestId: string }
   | { kind: 'blocked'; reasons: string[] }
   | { kind: 'error'; message: string }
   | { kind: 'done'; child: Child; notes: string[] }

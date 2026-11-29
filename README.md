@@ -84,9 +84,28 @@ flowchart TD
 By default the new session only sums up what it understood in a few lines and
 waits for you.
 
-In the Claude apps the new session shows **nested under the previous one**, in
-the same sidebar section: the server records it as a child of the session that
-created it.
+### Where new sessions show up
+
+The server records every session created from another as its child, and the
+apps show it nested under it; `create_session` has no way around that. So, by
+default, **every part is created by the first session of the chain**: they all
+sit one level under it, in order, instead of each one a level deeper.
+
+```
+My task · part 1 → continued in part 4
+ ├─ My task · part 2
+ ├─ My task · part 3
+ └─ My task · part 4
+```
+
+When you follow up from part 3, the mod writes the handoff and sends it to
+part 1. Part 1's mod takes the message before its model sees it, checks with
+the server that the sender belongs to its own chain, creates part 4, renames
+itself and answers; part 3's mod then shows the link and renames itself. If
+part 1 does not answer within four minutes (its mod is older than 0.3.0, or it
+cannot be woken), “Create it under this session” or `/follow-up here` creates
+the new session under the current one. The option `nest_under` set to
+`previous` always does that.
 
 ## Using it
 
@@ -95,6 +114,7 @@ created it.
 | Command | What it does |
 |---|---|
 | `/follow-up` | Starts the follow-up now. |
+| `/follow-up here` | Starts it under this session instead of asking the first one. |
 | `/follow-up options` | Opens the panel; where no app draws it, answers the same options as a text menu with the command for each value. |
 | `/follow-up status` | Context, state, options, and connected apps (diagnostics). |
 | `/follow-up mode manual\|warn\|intercept` | Sets the mode. |
@@ -103,6 +123,7 @@ created it.
 | `/follow-up effort session\|low\|medium\|high` | Effort used to write the handoff. |
 | `/follow-up start wait\|continue` | What the new session does first. |
 | `/follow-up stash on\|off` | Block on a pending `git stash` or not. |
+| `/follow-up nest first\|previous` | New sessions go under the first session of the chain, or under the previous one. |
 | `/follow-up reset` | Back to the plugin configuration. |
 
 ### The button and the panel
@@ -182,6 +203,7 @@ field and is kept in the mod's store (`$.store`).
 | `handoff_effort` | `session`, `low`, `medium`, `high` | `session` | How hard the model thinks while writing the handoff. `session` makes the best use of the prompt cache; another level may rewrite the cache for the whole conversation once, which costs more. |
 | `new_session_start` | `wait`, `continue` | `wait` | `wait`: the new session sums up and waits. `continue`: it carries on with the next steps. |
 | `block_on_stash` | on / off | on | Treats a `git stash` as unpushed work (cloud sessions). |
+| `nest_under` | `first`, `previous` | `first` | Where new sessions go (see above). |
 | `claude_command` | a command | `claude` | Command that starts Claude Code, for the new session on a local computer. Plugin configuration only. |
 
 ## Install
@@ -252,8 +274,10 @@ this way stays on that computer: it does not reach cloud sessions.
 - **The effort level is not copied** to the new session: `create_session`
   refuses it in some contexts, and that failure would stop the follow-up. The
   model and the permission mode are inherited.
-- **Nesting depth.** The server reports a session lineage limit of 8, so a
-  chain of follow-ups may stop being allowed after about 8 links. Not verified.
+- **Nesting depth.** The server reports a session lineage limit of 8. With
+  `nest_under: first` every part is one level under the first, so a chain does
+  not run into it; with `previous` it may stop after about 8 links (not
+  verified).
 - **What you set in the panel may not last** in the cloud: the mod's store
   lives in the container, which gets recycled. Use the plugin configuration
   for anything permanent.
@@ -267,7 +291,7 @@ this way stays on that computer: it does not reach cloud sessions.
 | What | Status |
 |---|---|
 | Types (`tsc`) and `claude plugin validate` | ✅ pass |
-| Tests with the simulated engine (`claude plugin test`): 40 cases | ✅ pass, also in CI |
+| Tests with the simulated engine (`claude plugin test`): 49 cases | ✅ pass, also in CI |
 | Real end-to-end follow-up from a cloud session | ✅ works (tested as `relevo`, the Spanish predecessor of this mod) |
 | The “New session” button blocks on a branch not on GitHub, in the desktop app | ✅ checked (0.2.2); 0.2.3 lets a fresh branch with nothing of its own through |
 | The “New session” button end to end in the desktop app, cloud session, 0.2.3 | ⚠️ “Chat session · part 2” was created and the previous one renamed, but the new session could not start: its branch was not on GitHub. Fixed in 0.2.4; to check again |
@@ -275,6 +299,7 @@ this way stays on that computer: it does not reach cloud sessions.
 | Band and panel in the Claude desktop app on a cloud session | ✅ drawn, with the dropdowns (29-11-2026) |
 | Band and panel in one older cloud session started from the mobile app | ❌ no app connected; cause not confirmed |
 | Threshold warning as a note to Claude | ⏳ tested with the simulated engine only |
+| Every part created by the first session of the chain (0.3.0) | ⏳ tested with the simulated engine only, from both ends |
 | Sessions on your own computer: background session with `claude --bg` | ⏳ tested with the simulated engine only (0.2.0) |
 | Synced through the claude.ai account into cloud and terminal sessions | ⏳ documented; to check after adding the marketplace |
 | Mobile app | ⚠️ not verified |

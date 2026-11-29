@@ -3,6 +3,20 @@
 Every change that reaches `main` bumps `version` in `.claude-plugin/plugin.json`
 and gets a line here, so installs with auto-update pick it up.
 
+## 0.3.0
+
+- Every part of a chain is now created by its first session, so they all sit
+  one level under it, in order, instead of each one a level deeper. The session
+  that follows up sends the handoff to the first one; its mod takes the message
+  before the model sees it, checks with the server that the sender belongs to
+  its chain, creates the new session, renames itself and answers.
+- If the first session does not answer within four minutes, “Create it under
+  this session” in the panel, or `/follow-up here`, creates it under the
+  current one.
+- New option `nest_under` (`first`, the default, or `previous`) and the
+  commands `/follow-up here` and `/follow-up nest first|previous`.
+- New sessions carry a `follow-up-root:<id>` tag besides `follow-up-of:<id>`.
+
 ## 0.2.4
 
 - Fix: a session branch made from `origin/main` tracks `origin/main`, so 0.2.3

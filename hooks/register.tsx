@@ -8,6 +8,7 @@ import {
   HELP,
   MODES,
   MODE_DESCRIPTION,
+  NESTS,
   SERVER,
   SESSION_URL,
   STARTS,
@@ -15,6 +16,11 @@ import {
   backgroundArgs,
   backgroundId,
   baseOptions,
+  continuedTitle,
+  decodeReply,
+  decodeRequest,
+  encodeReply,
+  encodeRequest,
   createArgs,
   createdId,
   describeOptions,
@@ -31,11 +37,12 @@ import {
   readSession,
   repoCandidates,
   repoSlug,
+  rootOf,
   textOf,
   thresholdNote,
   titles,
 } from './logic'
-import type { CurrentSession, GitState } from './logic'
+import type { CurrentSession, FollowUpReply, FollowUpRequest, GitState } from './logic'
 
 type E = EngineInterface
 
@@ -53,7 +60,9 @@ const context = atom({ plugin: 'follow-up', key: 'context' } as const, null)
 const working = atom({ plugin: 'follow-up', key: 'working' } as const, false)
 const vetoed = atom({ plugin: 'follow-up', key: 'vetoed' } as const, false)
 
-const RUNNING: readonly Phase['kind'][] = ['checking', 'writing', 'creating']
+const RUNNING: readonly Phase['kind'][] = ['checking', 'writing', 'creating', 'waiting']
+/** How long to wait for the first session before offering to create the new one here. */
+const WAIT_MS = 240_000
 
 const noTrailingSlash = (p: string) => p.replace(/\/+$/, '')
 
@@ -196,9 +205,9 @@ async function fail($: E, message: string): Promise<string> {
   return `No new session was created. ${message}`
 }
 
-async function followUp($: E, base: Options): Promise<string> {
+async function followUp($: E, base: Options, here = false): Promise<string> {
   const now = await read($, phase)
-  if (RUNNING.includes(now.kind)) return 'A follow-up is already running.'
+  if (RUNNING.includes(now.kind) && !(here && now.kind === 'waiting')) return 'A follow-up is already running.'
   if (await read($, working)) {
     const m = 'Wait for the current turn to finish: the handoff has to see the whole conversation.'
     $.ui.toast(m)
@@ -254,10 +263,18 @@ async function followUp($: E, base: Options): Promise<string> {
     }
     if (!handoff.text.trim()) return await fail($, 'The handoff came back empty.')
 
-    // 4. The new session: same environment, repository and branch, linked to this one.
+    // 4. Under the first session of the chain: it creates the new one and answers.
+    const rootId = rootOf(parent)
+    if (!here && o.nestUnder === 'first' && rootId && rootId !== parent.id) {
+      const asked = await askRoot($, parent, rootId, handoff.text, o.newSessionStart)
+      if (asked) return asked
+      checked.notes.push('The first session could not be reached, so the new session goes under this one.')
+    }
+
+    // 5. Or here: same environment, repository and branch, linked to this one.
     await setPhase($, { kind: 'creating' })
     const t = titles(parent.title, await takenParts($))
-    const data = { parent, handoff: handoff.text, start: o.newSessionStart, part: t.part }
+    const data = { parent, handoff: handoff.text, start: o.newSessionStart, part: t.part, rootId: rootId ?? parent.id }
     const created = await $.mcp.call(SERVER, 'create_session', createArgs(data, t.child))
     if (created.isError) return await fail($, `create_session failed: ${textOf(created.content).slice(0, 400)}`)
     const id = createdId(jsonOf(created.content), textOf(created.content), parent.id)
@@ -277,7 +294,7 @@ async function followUp($: E, base: Options): Promise<string> {
     }
     if (parent.repos.length === 0) notes.push('This session has no repository, so the new one has none either.')
 
-    // 5. This session's title says where the work continues.
+    // 6. This session's title says where the work continues.
     if (o.renamePrevious) {
       try {
         const r = await $.mcp.call(SERVER, 'set_session_title', { session_id: parent.id, title: t.parent })
@@ -375,6 +392,144 @@ async function followUpLocal($: E, o: Options): Promise<string> {
   ].join('\n')
 }
 
+// ── The chain: the first session creates every part ────────────────────────
+
+/** Sends the request to the first session; undefined when it cannot be sent. */
+async function askRoot(
+  $: E,
+  parent: CurrentSession,
+  rootId: string,
+  handoff: string,
+  start: Options['newSessionStart'],
+): Promise<string | undefined> {
+  const requestId = `${parent.id}:${await $.clock.now()}`
+  const request: FollowUpRequest = { v: 1, requestId, rootId, requester: parent, handoff, start }
+  try {
+    const r = await $.mcp.call(SERVER, 'send_message', { session_id: rootId, message: encodeRequest(request) })
+    if (r.isError) return undefined
+  } catch {
+    return undefined
+  }
+  await setPhase($, { kind: 'waiting', rootId, requestId })
+  $.clock.after(WAIT_MS, () => {
+    void giveUp($, requestId)
+  })
+  $.ui.toast('Asked the first session to create the next part.')
+  return [
+    `Asked the first session of this chain (${SESSION_URL}${rootId}) to create the next part under it.`,
+    'It appears in a moment. If it has not after a few minutes, /follow-up here creates it under this session instead.',
+  ].join('\n')
+}
+
+async function giveUp($: E, requestId: string): Promise<void> {
+  const p = await read($, phase)
+  if (p.kind !== 'waiting' || p.requestId !== requestId) return
+  await setPhase($, {
+    kind: 'error',
+    message: 'The first session did not answer. Use “Create it under this session” or /follow-up here.',
+  })
+}
+
+/** Answers the session that asked; a lost answer leaves it to time out. */
+async function sendReply($: E, to: string, from: string, body: FollowUpReply): Promise<void> {
+  try {
+    await $.mcp.call(SERVER, 'send_message', { session_id: to, message: encodeReply(from, body) })
+  } catch {
+    $.ui.log(`follow-up: could not answer ${to}`)
+  }
+}
+
+/** The session the server describes: by id, or this one when none is given. */
+async function sessionById($: E, id?: string): Promise<CurrentSession | undefined> {
+  try {
+    const r = await $.mcp.call(SERVER, 'get_session', id ? { session_id: id } : {})
+    return r.isError ? undefined : readSession(jsonOf(r.content))
+  } catch {
+    return undefined
+  }
+}
+
+/** In the first session: create the next part for a session of its own chain, and answer it. */
+async function handleRequest($: E, base: Options, req: FollowUpRequest): Promise<void> {
+  const me = await sessionById($)
+  const from = me?.id ?? req.rootId
+  const refuse = (message: string) =>
+    sendReply($, req.requester.id, from, { v: 1, requestId: req.requestId, ok: false, message })
+
+  if (!me || me.id !== req.rootId) return refuse('That session is not the first one of the chain.')
+
+  // Trust the server about the requester, not the message.
+  const requester = await sessionById($, req.requester.id)
+  if (!requester || rootOf(requester) !== me.id) {
+    $.ui.log(`follow-up: refused a request from ${req.requester.id}, not a session of this chain`)
+    return refuse('The request did not come from a session of this chain.')
+  }
+
+  const o = await effective($, base)
+  const t = titles(me.title, await takenParts($))
+  const parent: CurrentSession = {
+    ...req.requester,
+    id: requester.id,
+    title: requester.title,
+    environment: requester.environment,
+    repos: requester.repos,
+    tags: requester.tags,
+  }
+  const data = { parent, handoff: req.handoff, start: req.start, part: t.part, rootId: me.id }
+  let created
+  try {
+    created = await $.mcp.call(SERVER, 'create_session', createArgs(data, t.child))
+  } catch (err) {
+    return refuse(`create_session failed: ${String(err)}`)
+  }
+  if (created.isError) return refuse(`create_session failed: ${textOf(created.content).slice(0, 300)}`)
+  const id = createdId(jsonOf(created.content), textOf(created.content), me.id)
+  if (!id) return refuse('The session may have been created, but its id is not in the answer.')
+  const child = { id, title: t.child, url: `${SESSION_URL}${id}` }
+
+  if (o.renamePrevious) {
+    try {
+      await $.mcp.call(SERVER, 'set_session_title', { session_id: me.id, title: t.parent })
+    } catch {
+      // the title is a nicety
+    }
+  }
+  $.ui.log(`follow-up · created “${child.title}” for “${requester.title}”: ${child.url}`)
+  await sendReply($, requester.id, me.id, {
+    v: 1,
+    requestId: req.requestId,
+    ok: true,
+    child,
+    part: t.part,
+    rootTitle: me.title,
+  })
+}
+
+/** In the session that asked: the first session's answer. */
+async function handleReply($: E, base: Options, answer: FollowUpReply): Promise<void> {
+  if (!answer.ok) {
+    const message = `The first session could not create it: ${answer.message} Use /follow-up here to create it under this session.`
+    await setPhase($, { kind: 'error', message })
+    $.ui.toast(message)
+    return
+  }
+  const notes = [`Created by the first session of the chain, “${answer.rootTitle}”.`]
+  const o = await effective($, base)
+  if (o.renamePrevious) {
+    const me = await sessionById($)
+    if (me) {
+      try {
+        await $.mcp.call(SERVER, 'set_session_title', { session_id: me.id, title: continuedTitle(me.title, answer.part) })
+      } catch (err) {
+        notes.push(`Could not rename this session: ${String(err)}`)
+      }
+    }
+  }
+  await setPhase($, { kind: 'done', child: answer.child, notes })
+  $.ui.log(`follow-up · continued in “${answer.child.title}”: ${answer.child.url ?? ''}`)
+  $.ui.toast(`New session created: ${answer.child.title}`)
+}
+
 async function readContext($: E): Promise<number | null> {
   try {
     const usage = await $.session.usage()
@@ -424,6 +579,21 @@ export const register: Register = (on, opts) => {
     // A follow-up left half-way by an earlier load of the mod is not running any more.
     await update($, phase, p => (RUNNING.includes(p.kind) ? IDLE : p))
     await readContext($)
+    return next(e)
+  })
+
+  // Requests and answers between the sessions of a chain, taken before the model sees them.
+  on('session.receive', async ($, e, next) => {
+    const req = decodeRequest(e.text)
+    if (req) {
+      await handleRequest($, base, req)
+      return { consumed: 'follow-up request handled' }
+    }
+    const answer = decodeReply(e.text)
+    if (answer) {
+      await handleReply($, base, answer)
+      return { consumed: 'follow-up answer handled' }
+    }
     return next(e)
   })
 
@@ -478,6 +648,8 @@ export const register: Register = (on, opts) => {
     switch (cmd.kind) {
       case 'follow-up':
         return { text: await followUp($, base) }
+      case 'here':
+        return { text: await followUp($, base, true) }
       case 'panel':
         return { text: await openPanel($) }
       case 'status': {
@@ -647,6 +819,15 @@ export const register: Register = (on, opts) => {
           {p.kind === 'done' && p.notes.map(n => <Text color="warning">• {n}</Text>)}
         </Box>
 
+        {(p.kind === 'waiting' || p.kind === 'error') && (
+          <Button
+            key="here"
+            label="Create it under this session"
+            onPress={() => {
+              void followUp($, base, true)
+            }}
+          />
+        )}
         {!running && (
           <Button
             key="create"
@@ -693,6 +874,13 @@ export const register: Register = (on, opts) => {
         {picker('stash', 'Block on git stash', onOff, o.blockOnStash ? 'on' : 'off', v => ({
           blockOnStash: v === 'on',
         }))}
+        {picker(
+          'nest',
+          'New sessions go under',
+          NESTS.map(x => ({ value: x, label: x === 'first' ? 'the first session' : 'the previous session' })),
+          o.nestUnder,
+          v => ({ nestUnder: v as Options['nestUnder'] }),
+        )}
         <Button
           key="reset"
           label="Reset options"
