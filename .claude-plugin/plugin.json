@@ -1,6 +1,6 @@
 {
   "name": "follow-up",
-  "version": "0.2.4",
+  "version": "0.3.0",
   "description": "Continue in a fresh Claude Code session without compacting the current one: same environment, repository and branch, an automatic handoff, and a link between both.",
   "author": {
     "name": "LuisPuertollano",
@@ -77,6 +77,16 @@
       "title": "Block on a pending git stash",
       "description": "Treats a git stash as unpushed work, since the new session would not see it.",
       "default": true
+    },
+    "nest_under": {
+      "type": "string",
+      "title": "Where new sessions go",
+      "description": "first: every new part is created under the first session of the chain, one level, in order. previous: under the session it follows, one level deeper each time.",
+      "options": [
+        "first",
+        "previous"
+      ],
+      "default": "first"
     },
     "claude_command": {
       "type": "string",
