@@ -3,6 +3,14 @@
 Every change that reaches `main` bumps `version` in `.claude-plugin/plugin.json`
 and gets a line here, so installs with auto-update pick it up.
 
+## 0.4.5
+
+- The first session refused every request with “The request did not come from
+  a session of this chain”: the server now answers `get_session` about another
+  session with its JSON inside an `<other-session …>` note, which follow-up
+  could not read, so the requester looked unknown. Follow-up reads the JSON
+  inside such a note.
+
 ## 0.4.4
 
 - A first session (or group) that was asleep when a later part asked it to
