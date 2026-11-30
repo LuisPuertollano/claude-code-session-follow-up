@@ -3,6 +3,16 @@
 Every change that reaches `main` bumps `version` in `.claude-plugin/plugin.json`
 and gets a line here, so installs with auto-update pick it up.
 
+## 0.4.9
+
+- A copy loaded from a folder (`CLAUDE_CODE_PLUGIN_DIRS=/opt/follow-up`) could
+  be older than `main`: an environment handed a new session a folder its setup
+  script had filled earlier, and that copy shadows the one synced from the
+  account. At session start the copy now checks itself against `main`: a clean
+  clone of this repository that is behind fast-forwards and says so; the new
+  version loads with the next session or reload. `/follow-up status` shows the
+  result.
+
 ## 0.4.8
 
 - The new part continued on the branch the previous session's checkout was

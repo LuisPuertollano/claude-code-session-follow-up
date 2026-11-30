@@ -12,6 +12,8 @@ import {
   encodeReply,
   encodeRequest,
   rootOf,
+  isOwnRepo,
+  versionOf,
   transcriptText,
   deeperNote,
   childTags,
@@ -120,12 +122,14 @@ const mount = (
     wrapOthers?: boolean
     nothingToFork?: boolean
     outcome?: string
+    pluginClone?: { behind: boolean; dirty?: boolean }
     transcript?: unknown[]
   } = {},
 ) => {
   const calls: Call[] = []
   const toasts: string[] = []
   const forks: unknown[] = []
+  const merged: string[] = []
   const completes: { model: string; prompt: unknown; maxTokens?: number }[] = []
   const store = new Map<string, unknown>()
   const spawned: (readonly string[])[] = []
@@ -169,6 +173,21 @@ const mount = (
       spawned.push(e.argv)
       const out = o.bgOutput ?? 'Started in the background: 1b9d6bcd-bbfd-4b2d-9b5d-ab8dfbbd4bed'
       return { value: { exitCode: 0, stdout: out, stderr: '', isStdoutTruncated: false, isStderrTruncated: false } }
+    }
+    const pc = o.pluginClone
+    const ok = (stdout: string) => ({
+      value: { exitCode: 0, stdout, stderr: '', isStdoutTruncated: false, isStderrTruncated: false },
+    })
+    if (e.argv[2] === '--show-toplevel') return pc ? ok(`${e.init?.cwd ?? ''}\n`) : ok('/elsewhere\n')
+    if (pc && e.argv[1] === 'remote') return ok('https://github.com/LuisPuertollano/claude-code-session-follow-up\n')
+    if (pc && e.argv[1] === 'status') return ok(pc.dirty ? ' M hooks/register.tsx\n' : '')
+    if (pc && e.argv[1] === 'fetch') return ok('')
+    if (pc && e.argv[1] === 'rev-parse' && e.argv[2] === 'FETCH_HEAD') return ok(pc.behind ? 'bbbb\n' : 'aaaa\n')
+    if (pc && e.argv[1] === 'rev-parse' && e.argv[2] === 'HEAD') return ok('aaaa\n')
+    if (pc && e.argv[1] === 'show') return ok(merged.length ? '{"version":"0.4.9"}' : '{"version":"0.4.7"}')
+    if (pc && e.argv[1] === 'merge') {
+      merged.push(String(e.init?.cwd))
+      return ok('')
     }
     if (o.notRepos?.includes(e.init?.cwd ?? '')) {
       return { value: { exitCode: 128, stdout: '', stderr: 'not a git repository', isStdoutTruncated: false, isStderrTruncated: false } }
@@ -218,7 +237,7 @@ const mount = (
     return { value: text({ ok: true }) }
   })
 
-  return { calls, toasts, forks, completes, store, spawned, renamed, sent }
+  return { calls, toasts, forks, completes, merged, store, spawned, renamed, sent }
 }
 
 const start = ($: Engine) => $.session.start({ cwd: '/home/user/project', surface: 'desktop', isInteractive: true })
@@ -1290,4 +1309,43 @@ test('a detached HEAD on a commit GitHub has does not block', async ($, on) => {
   const create = m.calls.find(c => c.tool === 'create_session')?.args ?? {}
   expect(create.source_revision).toBe('main')
   expect(create.outcome_branch).toBe('claude/hopeful-lamport-buda1m')
+})
+
+/** Lets a hook's background work finish. */
+const settle = async () => {
+  for (let i = 0; i < 500; i++) await Promise.resolve()
+}
+
+test('a folder copy behind main fast-forwards itself and says so', async ($, on) => {
+  const m = mount(on, { pluginClone: { behind: true } })
+  await start($)
+  await settle()
+  expect(m.merged).toHaveLength(1)
+  expect(m.toasts.some(t => t.includes('0.4.7 → 0.4.9'))).toBe(true)
+  expect((await command($, 'status')).text).toContain('updated 0.4.7 → 0.4.9')
+})
+
+test('an up-to-date copy is left alone', async ($, on) => {
+  const m = mount(on, { pluginClone: { behind: false } })
+  await start($)
+  await settle()
+  expect(m.merged).toHaveLength(0)
+  expect((await command($, 'status')).text).toContain('up to date with main')
+})
+
+test('a copy with local changes is not updated', async ($, on) => {
+  const m = mount(on, { pluginClone: { behind: true, dirty: true } })
+  await start($)
+  await settle()
+  expect(m.merged).toHaveLength(0)
+  expect((await command($, 'status')).text).toContain('has local changes')
+})
+
+test('only this repository counts as the mod\'s own, and versions are read from plugin.json', () => {
+  expect(isOwnRepo('https://github.com/LuisPuertollano/claude-code-session-follow-up')).toBe(true)
+  expect(isOwnRepo('https://github.com/luispuertollano/claude-code-session-follow-up.git')).toBe(true)
+  expect(isOwnRepo('git@github.com:LuisPuertollano/claude-code-session-follow-up.git')).toBe(true)
+  expect(isOwnRepo('https://github.com/someone/claude-code-session-follow-up')).toBe(false)
+  expect(versionOf('{"name":"follow-up","version":"0.4.9"}')).toBe('0.4.9')
+  expect(versionOf('not json')).toBeUndefined()
 })

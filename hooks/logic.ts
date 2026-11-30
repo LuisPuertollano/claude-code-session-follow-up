@@ -612,6 +612,22 @@ export const deeperNote = (parentId: string, targetId: string | undefined): stri
 export const handledNote = (what: string): string =>
   `[follow-up] A message between the sessions of this chain arrived and the follow-up mod has already handled it (${what}). Nothing for you to do: do not ask for it again or mention it unless the user asks.`
 
+// ── Keeping a folder copy current ───────────────────────────────────────────
+
+/** The repository this mod is published from: a folder copy updates itself only from it. */
+export const isOwnRepo = (url: string): boolean =>
+  /github\.com[/:]LuisPuertollano\/claude-code-session-follow-up(\.git)?\/?$/i.test(url.trim())
+
+/** The `version` of a plugin.json text, or undefined. */
+export const versionOf = (json: string): string | undefined => {
+  try {
+    const v = (JSON.parse(json) as { version?: unknown }).version
+    return typeof v === 'string' ? v : undefined
+  } catch {
+    return undefined
+  }
+}
+
 export const thresholdNote = (p: number): string =>
   `[follow-up] This session's context is at ${p} %. At the end of your next reply, tell the user so in one line, in their language, and remind them that /follow-up continues in a new session without compacting this one. Do not start the follow-up yourself.`
 
