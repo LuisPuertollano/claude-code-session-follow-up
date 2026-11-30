@@ -364,7 +364,7 @@ that loads first keeps the session and the other stays out.
 | Sessions on your own computer: background session with `claude --bg` | ⏳ tested with the simulated engine only (0.2.0) |
 | Synced through the claude.ai account into cloud and terminal sessions | ⏳ documented; to check after adding the marketplace |
 | Synced plugins in a session follow-up creates | ❌ none: part 2 had no `follow-up@synced` while part 1, opened from the desktop app, had it (30-11-2026) |
-| Loading follow-up from a folder in `CLAUDE_CODE_PLUGIN_DIRS` | ✅ `claude plugin list` shows `follow-up@inline` 0.4.2 loaded (30-11-2026); in a session started by the environment's setup script, not checked yet |
+| Loading follow-up from a folder in `CLAUDE_CODE_PLUGIN_DIRS` | ✅ a session created with `create_session` in an environment with the setup script and the variable started with `follow-up@inline` 0.4.3 and the `follow-up` command (30-11-2026); a session with no repository, not checked yet |
 | Only one copy loads when synced and `CLAUDE_CODE_PLUGIN_DIRS` both bring it (0.4.3) | ⏳ tested with the simulated engine only |
 | The new session gets the previous one's effort level, retried without it if refused (0.4.3) | ⏳ tested with the simulated engine only |
 | Mobile app | ⚠️ not verified |
