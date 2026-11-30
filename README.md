@@ -346,7 +346,7 @@ that loads first keeps the session and the other stays out.
 | What | Status |
 |---|---|
 | Types (`tsc`) and `claude plugin validate` | ✅ pass |
-| Tests with the simulated engine (`claude plugin test`): 72 cases | ✅ pass, also in CI |
+| Tests with the simulated engine (`claude plugin test`): 74 cases | ✅ pass, also in CI |
 | Real end-to-end follow-up from a cloud session | ✅ works (tested as `relevo`, the Spanish predecessor of this mod) |
 | The “New session” button blocks on a branch not on GitHub, in the desktop app | ✅ checked (0.2.2); 0.2.3 lets a fresh branch with nothing of its own through |
 | The “New session” button end to end in the desktop app, cloud session, 0.2.3 | ⚠️ “Chat session · part 2” was created and the previous one renamed, but the new session could not start: its branch was not on GitHub. Fixed in 0.2.4 and 0.3.1 |
@@ -367,6 +367,7 @@ that loads first keeps the session and the other stays out.
 | Loading follow-up from a folder in `CLAUDE_CODE_PLUGIN_DIRS` | ✅ a session created with `create_session` in an environment with the setup script and the variable started with `follow-up@inline` 0.4.3 and the `follow-up` command (30-11-2026); a session with no repository, not checked yet |
 | Only one copy loads when synced and `CLAUDE_CODE_PLUGIN_DIRS` both bring it (0.4.3) | ⏳ tested with the simulated engine only |
 | A later part asks a first session that is asleep (0.4.4) | ❌ on 0.4.3 the request reached part 1's model through the notification queue and the follow-up failed (30-11-2026); the fix is tested with the simulated engine only |
+| The first session reads the requester's record (0.4.5) | ❌ on 0.4.4 part 1 answered “The request did not come from a session of this chain”: `get_session` about another session comes wrapped in an `<other-session …>` note (30-11-2026); the fix is tested with the simulated engine only |
 | The setup script when a session is resumed | ⚠️ part 1, resumed in a new container, had `CLAUDE_CODE_PLUGIN_DIRS` but no `/opt/follow-up` (“Path not found”, 30-11-2026): the script had not run there. A session created by follow-up that is resumed this way would start without the plugin |
 | The new session gets the previous one's effort level, retried without it if refused (0.4.3) | ⏳ tested with the simulated engine only |
 | Mobile app | ⚠️ not verified |

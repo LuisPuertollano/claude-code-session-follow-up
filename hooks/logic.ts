@@ -210,12 +210,24 @@ const obj = (x: unknown): Record<string, unknown> =>
 
 type Block = { type: string; text?: string }
 
-/** The JSON of the first text block that parses. */
+/**
+ * The JSON of the first text block that parses. The server wraps another
+ * session's record in an `<other-session …>` note, so a block that is not JSON
+ * whole is read from its first line that opens an object to its last `}`.
+ */
 export const jsonOf = (blocks: readonly Block[]): unknown => {
   for (const b of blocks) {
     if (b.type !== 'text' || !b.text) continue
     try {
       return JSON.parse(b.text)
+    } catch {
+      // not JSON whole: look inside
+    }
+    const start = b.text.search(/^\s*\{/m)
+    const end = b.text.lastIndexOf('}')
+    if (start < 0 || end <= start) continue
+    try {
+      return JSON.parse(b.text.slice(start, end + 1))
     } catch {
       // not JSON: try the next block
     }
