@@ -3,6 +3,15 @@
 Every change that reaches `main` bumps `version` in `.claude-plugin/plugin.json`
 and gets a line here, so installs with auto-update pick it up.
 
+## 0.4.7
+
+- `/follow-up` failed with “Could not write the handoff (nothing-to-fork)”
+  right after a cloud session resumed in a new container: until a turn has
+  ended there there is nothing for `$.model.fork` to share. Follow-up now reads
+  the transcript and writes the handoff from it with `$.model.complete` on the
+  session's model. If even that is impossible, the error says to send any
+  message and try again.
+
 ## 0.4.6
 
 - `/follow-up here` (and “Create it under this session”) nests the new part

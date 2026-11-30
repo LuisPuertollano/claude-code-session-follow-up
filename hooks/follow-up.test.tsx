@@ -12,6 +12,7 @@ import {
   encodeReply,
   encodeRequest,
   rootOf,
+  transcriptText,
   deeperNote,
   childTags,
   createArgs,
@@ -117,11 +118,14 @@ const mount = (
     effort?: string
     refuseEffort?: string
     wrapOthers?: boolean
+    nothingToFork?: boolean
+    transcript?: unknown[]
   } = {},
 ) => {
   const calls: Call[] = []
   const toasts: string[] = []
   const forks: unknown[] = []
+  const completes: { model: string; prompt: unknown; maxTokens?: number }[] = []
   const store = new Map<string, unknown>()
   const spawned: (readonly string[])[] = []
   const renamed: string[] = []
@@ -171,7 +175,13 @@ const mount = (
   })
   on('model.fork', (_, e) => {
     forks.push(e)
+    if (o.nothingToFork) return { value: { isAnswered: false, reason: 'nothing-to-fork' } as never }
     return { value: { isAnswered: true, text: '## Goal\nTry the follow-up.', usage: {} } as never }
+  })
+  on('session.messages', () => ({ value: (o.transcript ?? []) as never }))
+  on('model.complete', (_, e) => {
+    completes.push(e as never)
+    return { value: { isAnswered: true, text: '## Goal\nFrom the transcript.', usage: {} } as never }
   })
   on('mcp.call', (_, e) => {
     calls.push(e)
@@ -199,7 +209,7 @@ const mount = (
     return { value: text({ ok: true }) }
   })
 
-  return { calls, toasts, forks, store, spawned, renamed, sent }
+  return { calls, toasts, forks, completes, store, spawned, renamed, sent }
 }
 
 const start = ($: Engine) => $.session.start({ cwd: '/home/user/project', surface: 'desktop', isInteractive: true })
@@ -1205,4 +1215,42 @@ test('the first session accepts a part of its chain whose record comes wrapped',
   await $.session.receive({ origin: { kind: 'peer-send-message' }, text: encodeRequest(req) } as never)
   expect(m.calls.some(c => c.tool === 'create_session')).toBe(true)
   expect(decodeReply(m.sent[0]?.message ?? '')?.ok).toBe(true)
+})
+
+test('with nothing to fork, the handoff is written from the transcript', async ($, on) => {
+  const m = mount(on, {
+    nothingToFork: true,
+    transcript: [
+      { role: 'user', text: 'Make the mod say where parts go.', toolUses: [] },
+      { role: 'assistant', text: 'Done.', toolUses: [{ tool_use_id: 't1', tool: 'Bash', input: { command: 'git push' }, text: 'ok' }] },
+    ],
+  })
+  await start($)
+  const r = await command($, '')
+  expect(m.completes).toHaveLength(1)
+  expect(String(m.completes[0]?.prompt)).toContain('Make the mod say where parts go.')
+  expect(String(m.completes[0]?.prompt)).toContain('[tool Bash')
+  expect(m.calls.some(c => c.tool === 'create_session')).toBe(true)
+  expect(r.text).toContain('New session created')
+})
+
+test('with nothing to fork and no transcript, it says to send a message first', async ($, on) => {
+  const m = mount(on, { nothingToFork: true })
+  await start($)
+  const r = await command($, '')
+  expect(m.completes).toHaveLength(0)
+  expect(r.text).toContain('Send any message')
+})
+
+test('transcriptText keeps the newest messages that fit', () => {
+  const msgs = [
+    { role: 'user' as const, text: 'old '.repeat(50), toolUses: [] },
+    { role: 'assistant' as const, text: 'newest', toolUses: [] },
+  ]
+  const all = transcriptText(msgs)
+  expect(all.indexOf('USER:')).toBeLessThan(all.indexOf('ASSISTANT: newest'))
+  const cut = transcriptText(msgs, 50)
+  expect(cut).toContain('[earlier messages left out]')
+  expect(cut).toContain('ASSISTANT: newest')
+  expect(cut).not.toContain('USER:')
 })
