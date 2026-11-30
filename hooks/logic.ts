@@ -207,6 +207,8 @@ export type CurrentSession = {
    * local checkout can be on another one: the branch it was cloned from.
    */
   outcomeBranch?: string
+  /** Archived on the server: it can no longer take messages. */
+  archived?: boolean
 }
 
 /** Effort levels create_session accepts. */
@@ -281,6 +283,7 @@ export const readSession = (json: unknown): CurrentSession | undefined => {
     parentId: typeof s.parent_session_id === 'string' ? s.parent_session_id : undefined,
     ...(typeof context.model === 'string' && context.model ? { model: context.model } : {}),
     ...(outcome ? { outcomeBranch: outcome } : {}),
+    ...(s.session_status === 'SESSION_STATUS_ARCHIVED' ? { archived: true } : {}),
     effort: (SESSION_EFFORTS as readonly unknown[]).includes(context.effort_level)
       ? (context.effort_level as string)
       : undefined,
@@ -607,6 +610,12 @@ export const deeperNote = (parentId: string, targetId: string | undefined): stri
   targetId && targetId !== parentId
     ? `It is nested under this session, not under ${SESSION_URL}${targetId} like the other parts: a session always goes under the one that creates it. To move it, right-click it in the session list → Nest in → that session.`
     : undefined
+
+/** Why this session took over as the first one of its chain. */
+export const archivedTargetNote = (targetId: string, nowFirst: boolean): string =>
+  nowFirst
+    ? `The first session of this chain (${SESSION_URL}${targetId}) is archived, so this session is the first one from now on: the next parts go under it.`
+    : `The session the parts go under (${SESSION_URL}${targetId}) is archived, so this session created the new one itself.`
 
 /**
  * What the model reads in place of a follow-up message the mod has already handled:

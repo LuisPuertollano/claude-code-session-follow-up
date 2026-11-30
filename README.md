@@ -137,7 +137,9 @@ group does not answer within four minutes, “Create it under this session” or
 `/follow-up here` creates the new session under the current one: a session
 always goes under the one that creates it, so that part sits one level deeper
 than the others. Follow-up says so and how to move it (right-click → Nest in →
-the first session). `previous`
+the first session). If the group is archived, follow-up does not ask it: the
+current session creates the part, and with `first` becomes the chain's first
+session from then on. `previous`
 nests each new session under the one it follows, a level deeper each time.
 
 ## Using it
@@ -410,6 +412,7 @@ account copy is newer than the one running, a toast says so at session start.
 | The folder copy updating itself (0.4.9) | ⏳ tested with the simulated engine only; the git steps (`fetch`, `merge --ff-only` on a depth-1 clone) checked by hand on a copy of `/opt/follow-up` (0.4.5 → 0.4.8) |
 | Starting from the default branch rather than a leftover branch that also holds HEAD (0.4.10) | ⏳ parts were cloned from the old `ccr-b7287e28-jsc0zz` instead of `main` on 0.4.9 (30-11-2026); the fix is tested with the simulated engine only; whether it also avoids the detached HEAD is not known |
 | `/follow-up status` shows the running version and a shadowed account copy (0.4.11) | ⏳ tested with the simulated engine only |
+| A follow-up whose first session is archived (0.4.12) | ⚠️ on 0.4.11 part 3 of a chain whose parts 1 and 2 were archived created part 4 under itself, and part 4 kept the archived part 1 as its root (30-11-2026), so each later part would go one level deeper; the fix (this session becomes the first) is tested with the simulated engine only |
 
 ## Development
 

@@ -1423,3 +1423,52 @@ test('versions compare part by part', () => {
   expect(compareVersions('1.0', '1.0.0')).toBe(0)
   expect(syncedNote('0.4.10', undefined)).toBeUndefined()
 })
+
+// ── 0.4.12: an archived first session ───────────────────────────────────────
+
+const archived = (id: string, title: string) => ({
+  ccr: { ...session(id, title).ccr, session_status: 'SESSION_STATUS_ARCHIVED' },
+})
+
+test('get_session says whether a session is archived', () => {
+  expect(readSession(archived(ROOT_ID, 'Mod · part 1'))?.archived).toBe(true)
+  expect(readSession(session(ROOT_ID, 'Mod · part 1'))?.archived).toBeUndefined()
+})
+
+test('with the first session archived, this one creates the part and becomes the first', async ($, on) => {
+  const m = mount(on, {
+    self: session(REQ_ID, 'Mod · part 3', [`follow-up-of:x`, `follow-up-root:${ROOT_ID}`]),
+    sessions: { [ROOT_ID]: archived(ROOT_ID, 'Mod · part 1') },
+    wrapOthers: true,
+  })
+  await start($)
+  const r = await command($, '')
+  expect(m.sent).toHaveLength(0)
+  const create = m.calls.find(c => c.tool === 'create_session')?.args ?? {}
+  expect(create.tags).toEqual([`follow-up-of:${REQ_ID}`, `follow-up-root:${REQ_ID}`])
+  expect(r.text).toContain('is archived')
+  expect(r.text).toContain('the first one from now on')
+  expect(r.text).not.toContain('Nest in')
+})
+
+test('a first session that cannot be read is still asked', async ($, on) => {
+  const m = mount(on, { now: true, self: session(REQ_ID, 'Mod · part 3', [`follow-up-root:${ROOT_ID}`]) })
+  await start($)
+  expect((await command($, '')).text).toContain('Asked the first session')
+  expect(m.sent[0]?.to).toBe(ROOT_ID)
+})
+
+test('with nest group and the group archived, the part is created here and keeps its root', async ($, on) => {
+  const nested = { ccr: { ...session(REQ_ID, 'Mod · part 3', [`follow-up-root:${ROOT_ID}`]).ccr, parent_session_id: 'session_01GROUPgroupGROUPgroupGR' } }
+  const m = mount(on, {
+    self: nested,
+    sessions: { session_01GROUPgroupGROUPgroupGR: archived('session_01GROUPgroupGROUPgroupGR', 'Mod') },
+  })
+  await start($)
+  await command($, 'nest group')
+  const r = await command($, '')
+  expect(m.sent).toHaveLength(0)
+  const create = m.calls.find(c => c.tool === 'create_session')?.args ?? {}
+  expect(create.tags).toEqual([`follow-up-of:${REQ_ID}`, `follow-up-root:${ROOT_ID}`])
+  expect(r.text).toContain('created the new one itself')
+})
