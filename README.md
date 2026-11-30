@@ -67,6 +67,11 @@ flowchart TD
    it. The handoff has fixed sections (goal, current state, decisions, user
    preferences, what did not work, next steps, open questions, reference data)
    and is written **in the language you use in the session**.
+   Right after a session resumes in a new container, or after `/clear`, there
+   is nothing to fork until a turn has ended: then follow-up reads the
+   transcript (`$.session.messages`, the newest ~600,000 characters, tool
+   output cut short) and writes the handoff from it with `$.model.complete`, on
+   the session's model. That call is not served from the prompt cache.
 4. **Creates the new session** with `create_session`:
 
    | Inherited | How |
@@ -349,7 +354,7 @@ that loads first keeps the session and the other stays out.
 | What | Status |
 |---|---|
 | Types (`tsc`) and `claude plugin validate` | ✅ pass |
-| Tests with the simulated engine (`claude plugin test`): 74 cases | ✅ pass, also in CI |
+| Tests with the simulated engine (`claude plugin test`): 78 cases | ✅ pass, also in CI |
 | Real end-to-end follow-up from a cloud session | ✅ works (tested as `relevo`, the Spanish predecessor of this mod) |
 | The “New session” button blocks on a branch not on GitHub, in the desktop app | ✅ checked (0.2.2); 0.2.3 lets a fresh branch with nothing of its own through |
 | The “New session” button end to end in the desktop app, cloud session, 0.2.3 | ⚠️ “Chat session · part 2” was created and the previous one renamed, but the new session could not start: its branch was not on GitHub. Fixed in 0.2.4 and 0.3.1 |
@@ -394,6 +399,7 @@ request.
 | `hooks/register.tsx` | Hooks: start, connections, turns, compaction, `/follow-up`, band and panel; the follow-up flow. |
 | `hooks/logic.ts` | Pure logic: options, command parsing, reading `get_session`, git checks, titles, handoff and `create_session` arguments. |
 | `hooks/follow-up.test.tsx` | Tests. |
+| `/follow-up` right after a cloud session resumed in a new container (0.4.7) | ⏳ failed on 0.4.6 with “Could not write the handoff (nothing-to-fork)” (30-11-2026); the transcript fallback is tested with the simulated engine only |
 
 Each change that reaches `main` bumps `version` in `plugin.json` and adds a line
 to [CHANGELOG.md](CHANGELOG.md).

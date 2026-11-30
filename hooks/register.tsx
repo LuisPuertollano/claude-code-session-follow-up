@@ -5,6 +5,8 @@ import type { Options, Phase } from '../types'
 import {
   EFFORTS,
   HANDOFF_REQUEST,
+  handoffFromTranscript,
+  transcriptText,
   HELP,
   MODES,
   MODE_DESCRIPTION,
@@ -248,6 +250,30 @@ async function fail($: E, message: string): Promise<string> {
   return `No new session was created. ${message}`
 }
 
+/** Model for the handoff when there is nothing to fork and the session's own is unknown. */
+const FALLBACK_MODEL = 'opus'
+
+/**
+ * The handoff: a fork of the main thread, which shares its prompt cache. With nothing
+ * to fork (a session just resumed in a new container, before any turn has ended, or
+ * after /clear), the transcript is read and sent in one completion instead.
+ */
+async function writeHandoff($: E, o: Options, model?: string) {
+  const effort = o.handoffEffort === 'session' ? {} : { effort: o.handoffEffort }
+  const forked = await $.model.fork({ prompt: HANDOFF_REQUEST, ...effort })
+  if (forked.isAnswered || forked.reason !== 'nothing-to-fork') return forked
+  const messages = await $.session.messages()
+  if ('deny' in messages || messages.length === 0) return forked
+  const transcript = transcriptText(messages)
+  $.ui.log('follow-up: nothing to fork yet (no turn has ended here); writing the handoff from the transcript.')
+  return $.model.complete({
+    model: model ?? FALLBACK_MODEL,
+    prompt: handoffFromTranscript(transcript),
+    maxTokens: 16000,
+    ...effort,
+  })
+}
+
 async function followUp($: E, base: Options, here = false): Promise<string> {
   const now = await read($, phase)
   if (RUNNING.includes(now.kind) && !(here && now.kind === 'waiting')) return 'A follow-up is already running.'
@@ -295,14 +321,13 @@ async function followUp($: E, base: Options, here = false): Promise<string> {
 
     // 3. The handoff: a side question about this conversation that leaves it untouched.
     await setPhase($, { kind: 'writing' })
-    const handoff = await $.model.fork(
-      o.handoffEffort === 'session'
-        ? { prompt: HANDOFF_REQUEST }
-        : { prompt: HANDOFF_REQUEST, effort: o.handoffEffort },
-    )
+    const handoff = await writeHandoff($, o, read_.model)
     if (!handoff.isAnswered) {
       const detail = 'status' in handoff && handoff.status ? ` ${handoff.status}` : ''
-      return await fail($, `Could not write the handoff (${handoff.reason}${detail}).`)
+      return await fail(
+        $,
+        `Could not write the handoff (${handoff.reason}${detail}).${handoff.reason === 'nothing-to-fork' ? ' Send any message, let the turn end, and try again.' : ''}`,
+      )
     }
     if (!handoff.text.trim()) return await fail($, 'The handoff came back empty.')
 
@@ -397,12 +422,13 @@ async function startBackground($: E, argv: string[], cwd: string) {
  */
 async function followUpLocal($: E, o: Options): Promise<string> {
   await setPhase($, { kind: 'writing' })
-  const handoff = await $.model.fork(
-    o.handoffEffort === 'session' ? { prompt: HANDOFF_REQUEST } : { prompt: HANDOFF_REQUEST, effort: o.handoffEffort },
-  )
+  const handoff = await writeHandoff($, o)
   if (!handoff.isAnswered) {
     const detail = 'status' in handoff && handoff.status ? ` ${handoff.status}` : ''
-    return await fail($, `Could not write the handoff (${handoff.reason}${detail}).`)
+    return await fail(
+        $,
+        `Could not write the handoff (${handoff.reason}${detail}).${handoff.reason === 'nothing-to-fork' ? ' Send any message, let the turn end, and try again.' : ''}`,
+      )
   }
   if (!handoff.text.trim()) return await fail($, 'The handoff came back empty.')
 
