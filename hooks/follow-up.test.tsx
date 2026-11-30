@@ -1349,3 +1349,24 @@ test('only this repository counts as the mod\'s own, and versions are read from 
   expect(versionOf('{"name":"follow-up","version":"0.4.9"}')).toBe('0.4.9')
   expect(versionOf('not json')).toBeUndefined()
 })
+
+test('a leftover remote branch that holds HEAD gives way to main when main holds it too', async ($, on) => {
+  // Prueba del mod, 30-11-2026: parts were cloned from an old ccr-… branch instead of main.
+  const m = mount(on, {
+    git: { branch: 'claude/peaceful', upstream: null, contains: 'origin/ccr-b7287e28-jsc0zz\n', symref: SYMREF, head: 'abc1234def' },
+  })
+  await start($)
+  expect((await command($, '')).text).toContain('New session created')
+  const create = m.calls.find(c => c.tool === 'create_session')?.args ?? {}
+  expect(create.source_revision).toBe('main')
+  expect(create.outcome_branch).toBe('claude/peaceful')
+})
+
+test('a leftover remote branch is still used when main does not hold HEAD', async ($, on) => {
+  const m = mount(on, {
+    git: { branch: 'claude/peaceful', upstream: null, contains: 'origin/ccr-old\n', symref: SYMREF, head: 'mine000', ancestor: 'no', sameTree: 'no' },
+  })
+  await start($)
+  expect((await command($, '')).text).toContain('New session created')
+  expect(m.calls.find(c => c.tool === 'create_session')?.args.source_revision).toBe('ccr-old')
+})

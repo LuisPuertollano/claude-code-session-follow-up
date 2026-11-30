@@ -333,6 +333,9 @@ export const sameTrees = (out: string): boolean => {
   return !!a && a === b
 }
 
+/** Whether a branch name is a usual default branch. */
+export const isDefaultName = (name: string): boolean => name === 'main' || name === 'master'
+
 /** The remote branch to start from, out of `git branch -r --contains HEAD` lines: main or master first. */
 export const pickRemoteBranch = (lines: readonly string[]): string | undefined => {
   const names = lines
