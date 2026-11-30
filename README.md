@@ -40,7 +40,7 @@ flowchart TD
     D -- no --> D1[BLOCKED: list of what is not pushed]
     D -- yes --> E[The model writes the handoff<br/>as a side question that leaves the conversation untouched]
     E --> F[create_session: same environment, repository and branch,<br/>handoff as first message, link to the previous session]
-    F --> G[set_session_title: the previous one becomes<br/>“… · part 1 → continued in part 2”]
+    F --> G[set_session_title: the previous one becomes<br/>“… · part 1 → part 2”]
     G --> H[Link to the new session]
 ```
 
@@ -80,7 +80,7 @@ flowchart TD
    | Handoff | as the first message |
 
 5. **Renames the previous session** (optional):
-   `My task` → `My task · part 1 → continued in part 2`. The new one is
+   `My task` → `My task · part 1 → part 2`. The new one is
    `My task · part 2`, and so on with each follow-up.
 
 By default the new session only sums up what it understood in a few lines and
@@ -89,25 +89,46 @@ waits for you.
 ### Where new sessions show up
 
 The server records every session created from another as its child, and the
-apps show it nested under it; `create_session` has no way around that. So, by
-default, **every part is created by the first session of the chain**: they all
-sit one level under it, in order, instead of each one a level deeper.
+apps show it nested under it; `create_session` cannot choose the parent, and
+plugins cannot use the app's **Nest in** menu. Pick one of two layouts with
+`nest_under` (shown with `part_word: parte` and `short_titles: on`):
+
+**A — the first session is the group** (`first`, the default; nothing to do by hand)
 
 ```
-My task · part 1 → continued in part 4
- ├─ My task · part 2
- ├─ My task · part 3
- └─ My task · part 4
+My task · parte 1 → parte 4      ← your first session, with its conversation
+ ├─ parte 2
+ ├─ parte 3
+ └─ parte 4
 ```
 
-When you follow up from part 3, the mod writes the handoff and sends it to
-part 1. Part 1's mod takes the message before its model sees it, checks with
-the server that the sender belongs to its own chain, creates part 4, renames
-itself and answers; part 3's mod then shows the link and renames itself. If
-part 1 does not answer within four minutes (its mod is older than 0.3.0, or it
-cannot be woken), “Create it under this session” or `/follow-up here` creates
-the new session under the current one. The option `nest_under` set to
-`previous` always does that.
+**B — a group session you make** (`group`; one gesture per chain)
+
+1. Create an empty session named after the task (“My task”) and, with right
+   click → **Nest in**, nest your working session in it. Being empty, the
+   group has no context to lose; your session keeps its whole conversation.
+2. From then on every follow-up asks the group, and the group creates the next
+   part inside itself:
+
+```
+My task                          ← the group you made: no work in it
+ ├─ parte 1 → parte 4            ← your first session, nested by you
+ ├─ parte 2
+ ├─ parte 3
+ └─ parte 4
+```
+
+Without that gesture, `group` creates the new session under the current one
+and says how to group them.
+
+In both, the session that follows up writes the handoff and sends it to the
+group (A: the chain's first session; B: the session it is nested in, as the
+server records it). The group's mod takes the message before its model sees
+it, checks with the server that the sender belongs to it, creates the next
+part, and answers; the sender then shows the link and renames itself. If the
+group does not answer within four minutes, “Create it under this session” or
+`/follow-up here` creates the new session under the current one. `previous`
+nests each new session under the one it follows, a level deeper each time.
 
 ## Using it
 
@@ -125,7 +146,9 @@ the new session under the current one. The option `nest_under` set to
 | `/follow-up effort session\|low\|medium\|high` | Effort used to write the handoff. |
 | `/follow-up start wait\|continue` | What the new session does first. |
 | `/follow-up stash on\|off` | Block on a pending `git stash` or not. |
-| `/follow-up nest first\|previous` | New sessions go under the first session of the chain, or under the previous one. |
+| `/follow-up nest first\|group\|previous` | Where new sessions go (see above). |
+| `/follow-up word part\|parte\|partie\|Teil\|deel` | The word in the titles. |
+| `/follow-up short on\|off` | Titles “parte 2” instead of “My task · parte 2”. |
 | `/follow-up reset` | Back to the plugin configuration. |
 
 ### The button and the panel
@@ -201,11 +224,13 @@ field and is kept in the mod's store (`$.store`).
 |---|---|---|---|
 | `mode` | `manual`, `warn`, `intercept` | `warn` | When it kicks in (see above). |
 | `threshold` | `50` … `90` | `80` | % of context at which it warns. |
-| `rename_previous` | on / off | on | Appends “→ continued in part N” to the previous session's title. |
+| `rename_previous` | on / off | on | Appends “→ part N” to the previous session's title. |
 | `handoff_effort` | `session`, `low`, `medium`, `high` | `session` | How hard the model thinks while writing the handoff. `session` makes the best use of the prompt cache; another level may rewrite the cache for the whole conversation once, which costs more. |
 | `new_session_start` | `wait`, `continue` | `wait` | `wait`: the new session sums up and waits. `continue`: it carries on with the next steps. |
 | `block_on_stash` | on / off | on | Treats a `git stash` as unpushed work (cloud sessions). |
-| `nest_under` | `first`, `previous` | `first` | Where new sessions go (see above). |
+| `nest_under` | `first`, `group`, `previous` | `first` | Where new sessions go (see above). |
+| `part_word` | `part`, `parte`, `partie`, `Teil`, `deel` | `part` | The word in the titles. |
+| `short_titles` | on / off | off | “parte 2” instead of “My task · parte 2”. |
 | `claude_command` | a command | `claude` | Command that starts Claude Code, for the new session on a local computer. Plugin configuration only. |
 
 ## Install
@@ -293,18 +318,19 @@ this way stays on that computer: it does not reach cloud sessions.
 | What | Status |
 |---|---|
 | Types (`tsc`) and `claude plugin validate` | ✅ pass |
-| Tests with the simulated engine (`claude plugin test`): 53 cases | ✅ pass, also in CI |
+| Tests with the simulated engine (`claude plugin test`): 58 cases | ✅ pass, also in CI |
 | Real end-to-end follow-up from a cloud session | ✅ works (tested as `relevo`, the Spanish predecessor of this mod) |
 | The “New session” button blocks on a branch not on GitHub, in the desktop app | ✅ checked (0.2.2); 0.2.3 lets a fresh branch with nothing of its own through |
 | The “New session” button end to end in the desktop app, cloud session, 0.2.3 | ⚠️ “Chat session · part 2” was created and the previous one renamed, but the new session could not start: its branch was not on GitHub. Fixed in 0.2.4 and 0.3.1 |
-| The “New session” button end to end in the desktop app, cloud session, 0.3.1 | ✅ part 2 created, started and received the handoff; part 1 renamed “… → continued in part 2”; the band links to part 2 (29-11-2026) |
+| The “New session” button end to end in the desktop app, cloud session, 0.3.1 | ✅ part 2 created, started and received the handoff; part 1 renamed “… → part 2”; the band links to part 2 (29-11-2026) |
 | A fresh branch not yet on GitHub, with nothing of its own (0.3.1) | ✅ the new session cloned the default branch at the same commit and keeps the branch as its outcome branch |
 | A branch with commits of its own that are not on the default branch | ⏳ not checked in a real session since 0.3.1 |
 | Same environment, repository, branch and tags; nested in the same sidebar section; previous session renamed; new session sums up and waits | ✅ checked with `get_session` |
 | Band and panel in the Claude desktop app on a cloud session | ✅ drawn, with the dropdowns (29-11-2026) |
 | Band and panel in one older cloud session started from the mobile app | ❌ no app connected; cause not confirmed |
-| Threshold warning as a note to Claude | ⏳ tested with the simulated engine only |
+| Threshold warning as a note to Claude | ✅ received and passed on in a cloud session with no app connected (30-11-2026) |
 | Every part created by the first session of the chain (0.3.0) | ✅ part 2 nested under the first session, with its parent and root tags, in a real session (29-11-2026); parts 3 and later tested with the simulated engine only |
+| Variant B: a group you made creates every part (0.4.0) | ⏳ tested with the simulated engine only; that “Nest in” sets the parent the server reports is not checked |
 | Sessions on your own computer: background session with `claude --bg` | ⏳ tested with the simulated engine only (0.2.0) |
 | Synced through the claude.ai account into cloud and terminal sessions | ⏳ documented; to check after adding the marketplace |
 | Mobile app | ⚠️ not verified |

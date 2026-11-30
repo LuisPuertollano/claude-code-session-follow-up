@@ -9,6 +9,8 @@ import {
   MODES,
   MODE_DESCRIPTION,
   NESTS,
+  NEST_DESCRIPTION,
+  PART_WORD_CHOICES,
   SERVER,
   SESSION_URL,
   STARTS,
@@ -285,15 +287,22 @@ async function followUp($: E, base: Options, here = false): Promise<string> {
 
     // 4. Under the first session of the chain: it creates the new one and answers.
     const rootId = rootOf(parent)
-    if (!here && o.nestUnder === 'first' && rootId && rootId !== parent.id) {
-      const asked = await askRoot($, parent, rootId, handoff.text, o.newSessionStart)
+    // first: the chain's first session; group: the session you nested this one in.
+    const target = o.nestUnder === 'first' ? rootId : o.nestUnder === 'group' ? parent.parentId : undefined
+    if (o.nestUnder === 'group' && !parent.parentId) {
+      checked.notes.push(
+        'To group the parts: create an empty session named after the task, nest this one in it (right click → Nest in), and follow up again; the group then creates every part.',
+      )
+    }
+    if (!here && target && target !== parent.id) {
+      const asked = await askRoot($, parent, target, handoff.text, o.newSessionStart)
       if (asked) return asked
       checked.notes.push('The first session could not be reached, so the new session goes under this one.')
     }
 
     // 5. Or here: same environment, repository and branch, linked to this one.
     await setPhase($, { kind: 'creating' })
-    const t = titles(parent.title, await takenParts($))
+    const t = titles(parent.title, await takenParts($), o.partWord, o.shortTitles)
     const data = { parent, handoff: handoff.text, start: o.newSessionStart, part: t.part, rootId: rootId ?? parent.id }
     const created = await $.mcp.call(SERVER, 'create_session', createArgs(data, t.child))
     if (created.isError) return await fail($, `create_session failed: ${textOf(created.content).slice(0, 400)}`)
@@ -480,13 +489,13 @@ async function handleRequest($: E, base: Options, req: FollowUpRequest): Promise
 
   // Trust the server about the requester, not the message.
   const requester = await sessionById($, req.requester.id)
-  if (!requester || rootOf(requester) !== me.id) {
+  if (!requester || (rootOf(requester) !== me.id && requester.parentId !== me.id)) {
     $.ui.log(`follow-up: refused a request from ${req.requester.id}, not a session of this chain`)
     return refuse('The request did not come from a session of this chain.')
   }
 
   const o = await effective($, base)
-  const t = titles(me.title, await takenParts($))
+  const t = titles(me.title, await takenParts($), o.partWord, o.shortTitles)
   const parent: CurrentSession = {
     ...req.requester,
     id: requester.id,
@@ -539,7 +548,7 @@ async function handleReply($: E, base: Options, answer: FollowUpReply): Promise<
     const me = await sessionById($)
     if (me) {
       try {
-        await $.mcp.call(SERVER, 'set_session_title', { session_id: me.id, title: continuedTitle(me.title, answer.part) })
+        await $.mcp.call(SERVER, 'set_session_title', { session_id: me.id, title: continuedTitle(me.title, answer.part, o.partWord, o.shortTitles) })
       } catch (err) {
         notes.push(`Could not rename this session: ${String(err)}`)
       }
@@ -897,10 +906,20 @@ export const register: Register = (on, opts) => {
         {picker(
           'nest',
           'New sessions go under',
-          NESTS.map(x => ({ value: x, label: x === 'first' ? 'the first session' : 'the previous session' })),
+          NESTS.map(x => ({ value: x, label: NEST_DESCRIPTION[x] })),
           o.nestUnder,
           v => ({ nestUnder: v as Options['nestUnder'] }),
         )}
+        {picker(
+          'word',
+          'Word in the titles',
+          PART_WORD_CHOICES.map(x => ({ value: x, label: x })),
+          o.partWord,
+          v => ({ partWord: v }),
+        )}
+        {picker('short', 'Short titles (“part 2”)', onOff, o.shortTitles ? 'on' : 'off', v => ({
+          shortTitles: v === 'on',
+        }))}
         <Button
           key="reset"
           label="Reset options"

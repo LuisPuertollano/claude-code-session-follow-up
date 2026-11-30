@@ -1,6 +1,6 @@
 {
   "name": "follow-up",
-  "version": "0.3.1",
+  "version": "0.4.0",
   "description": "Continue in a fresh Claude Code session without compacting the current one: same environment, repository and branch, an automatic handoff, and a link between both.",
   "author": {
     "name": "LuisPuertollano",
@@ -81,12 +81,32 @@
     "nest_under": {
       "type": "string",
       "title": "Where new sessions go",
-      "description": "first: every new part is created under the first session of the chain, one level, in order. previous: under the session it follows, one level deeper each time.",
+      "description": "first: every new part is created by the first session of the chain (it is the group). group: by the session you nested this one in, an empty session you made as the group. previous: under the session it follows, one level deeper each time.",
       "options": [
         "first",
+        "group",
         "previous"
       ],
       "default": "first"
+    },
+    "part_word": {
+      "type": "string",
+      "title": "Word in the titles",
+      "description": "The word for each part: “My task · part 2”.",
+      "options": [
+        "part",
+        "parte",
+        "partie",
+        "Teil",
+        "deel"
+      ],
+      "default": "part"
+    },
+    "short_titles": {
+      "type": "boolean",
+      "title": "Short titles",
+      "description": "Name new sessions “part 2” instead of “My task · part 2”; the group or first session already carries the task's name.",
+      "default": false
     },
     "claude_command": {
       "type": "string",
