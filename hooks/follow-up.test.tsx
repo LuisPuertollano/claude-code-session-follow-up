@@ -15,6 +15,8 @@ import {
   childTags,
   createArgs,
   createdId,
+  decodeQueued,
+  unescapeMarkup,
   folderName,
   gitReasons,
   merge,
@@ -1071,4 +1073,80 @@ test('a second copy of follow-up stays out; other plugins and the copy itself lo
   expect(why).toContain(mine.root)
   expect(secondCopy(mine, { ...mine })).toBeUndefined()
   expect(secondCopy(mine, { name: 'other', root: '/opt/other' })).toBeUndefined()
+})
+
+// ── 0.4.4: requests and answers that wait in the notification queue ─────────
+
+/** As the server queues a peer's message: wrapped, with < and > escaped. */
+const queued = (message: string, origin = 'mcp_send_message') => ({
+  notification_id: `n-${message.length}`,
+  origin,
+  queued_at: '2026-11-30T11:46:55Z',
+  content: `<cross-session-message from-session="${REQ_ID}">\nSent by another session.\n\n    ${message
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')}\n</cross-session-message>`,
+})
+
+test('a queued, escaped request or answer decodes; other text does not', () => {
+  const req = {
+    v: 1 as const,
+    requestId: 'r1',
+    rootId: ROOT_ID,
+    requester: readSession(session(REQ_ID, 'Mod · part 2')) as CurrentSession,
+    handoff: 'Path `/root/<org>_<account>/` & more',
+    start: 'wait' as const,
+  }
+  const got = decodeQueued(queued(encodeRequest(req)).content)
+  expect(got && 'request' in got && got.request.handoff).toBe(req.handoff)
+  expect(decodeQueued('a GitHub event')).toBeUndefined()
+  expect(unescapeMarkup('&lt;&lt;x&gt;&gt; &amp;lt;')).toBe('<<x>> &lt;')
+})
+
+test('a first session that was asleep takes the request from the notification queue', async ($, on) => {
+  const requester = session(REQ_ID, 'Mod · part 2', [`follow-up-of:${ROOT_ID}`, `follow-up-root:${ROOT_ID}`])
+  const m = mount(on, {
+    self: session(ROOT_ID, 'Mod · part 1 → part 2'),
+    sessions: { [REQ_ID]: requester },
+    children: ['Mod · part 2'],
+  })
+  const req = {
+    v: 1 as const,
+    requestId: 'r7',
+    rootId: ROOT_ID,
+    requester: readSession(requester) as CurrentSession,
+    handoff: '## Goal\nKeep going with <angle> brackets.',
+    start: 'wait' as const,
+  }
+  const github = { ...queued('a review comment'), origin: 'github_webhook' }
+  on('tool.call', { tool: 'ReadNotifications' }, () => ({
+    result: { notifications: [queued(encodeRequest(req)), github], remaining: 0 } as never,
+  }))
+  await start($)
+  const r = await $.tool.call({ tool: 'ReadNotifications' } as never)
+  const left = (r.result as { notifications: { origin: string }[] }).notifications
+  expect(left.map(n => n.origin)).toEqual(['github_webhook'])
+  const create = m.calls.find(c => c.tool === 'create_session')?.args ?? {}
+  expect(create.title).toBe('Mod · part 3')
+  expect(String(create.prompt)).toContain('<angle>')
+  expect(decodeReply(m.sent[0]?.message ?? '')?.ok).toBe(true)
+})
+
+test('a request queued as anything but a peer message is left to the model', async ($, on) => {
+  const m = mount(on, { self: session(ROOT_ID, 'Mod') })
+  const req = {
+    v: 1 as const,
+    requestId: 'r8',
+    rootId: ROOT_ID,
+    requester: readSession(session(REQ_ID, 'Mod · part 2')) as CurrentSession,
+    handoff: 'H',
+    start: 'wait' as const,
+  }
+  on('tool.call', { tool: 'ReadNotifications' }, () => ({
+    result: { notifications: [queued(encodeRequest(req), 'trigger_fire')], remaining: 0 } as never,
+  }))
+  await start($)
+  const r = await $.tool.call({ tool: 'ReadNotifications' } as never)
+  expect((r.result as { notifications: unknown[] }).notifications).toHaveLength(1)
+  expect(m.calls.some(c => c.tool === 'create_session')).toBe(false)
 })
