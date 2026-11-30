@@ -27,8 +27,11 @@ import {
   partsInList,
   repoCandidates,
   readSession,
+  refusedEffort,
+  secondCopy,
   thresholdNote,
   titles,
+  withoutEffort,
 } from './logic'
 import type { CurrentSession, GitState } from './logic'
 
@@ -107,6 +110,8 @@ const mount = (
     self?: unknown
     now?: boolean
     sessions?: Record<string, unknown>
+    effort?: string
+    refuseEffort?: string
   } = {},
 ) => {
   const calls: Call[] = []
@@ -177,9 +182,13 @@ const mount = (
     if (e.tool === 'get_session') {
       if (o.local) return { deny: 'server not connected' }
       const sources = (o.repos ?? [REPO]).map(url => ({ git_repository: { url } }))
-      return { value: text({ ccr: { ...GET_SESSION.ccr, session_context: { ...GET_SESSION.ccr.session_context, sources } } }) }
+      const context = { ...GET_SESSION.ccr.session_context, sources, ...(o.effort ? { effort_level: o.effort } : {}) }
+      return { value: text({ ccr: { ...GET_SESSION.ccr, session_context: context } }) }
     }
     if (e.tool === 'list_sessions') return { value: text({ ccr: { data: (o.children ?? []).map(title => ({ title })) } }) }
+    if (e.tool === 'create_session' && o.refuseEffort && 'effort' in e.args) {
+      return { value: { content: [{ type: 'text' as const, text: o.refuseEffort }], isError: true } }
+    }
     if (e.tool === 'create_session') return { value: text(o.create ?? { ccr: { id: CHILD_ID } }) }
     return { value: text({ ok: true }) }
   })
@@ -1003,4 +1012,63 @@ test('variant B: the group accepts a session nested in it, and names the part wi
   expect(create.title).toBe('parte 2')
   expect(create.tags).toEqual([`follow-up-of:${REQ_ID}`, `follow-up-root:${GROUP_ID}`])
   expect(decodeReply(m.sent[0]?.message ?? '')?.ok).toBe(true)
+})
+
+// ── 0.4.3: the new session's effort and plugins ─────────────────────────────
+
+test('the effort level is read from get_session, and only a level create_session takes', () => {
+  const at = (effort_level: unknown) =>
+    readSession({ ccr: { ...GET_SESSION.ccr, session_context: { ...GET_SESSION.ccr.session_context, effort_level } } })
+  expect(at('medium')?.effort).toBe('medium')
+  expect(at('xhigh')?.effort).toBe('xhigh')
+  expect(at('turbo')?.effort).toBeUndefined()
+  expect(at(3)?.effort).toBeUndefined()
+  expect(readSession(GET_SESSION)?.effort).toBeUndefined()
+})
+
+test('the new session gets the effort level of the previous one, and none when it had none', () => {
+  const parent = readSession(GET_SESSION) as CurrentSession
+  expect('effort' in createArgs({ parent, handoff: 'H', start: 'wait', part: 2 }, 'x')).toBe(false)
+  const args = createArgs({ parent: { ...parent, effort: 'medium' }, handoff: 'H', start: 'wait', part: 2 }, 'x')
+  expect(args.effort).toBe('medium')
+  expect('effort' in withoutEffort(args)).toBe(false)
+  expect(withoutEffort(args).title).toBe('x')
+  expect(refusedEffort('effort is not allowed where create_session is pre-approved')).toBe(true)
+  expect(refusedEffort('environment not found')).toBe(false)
+})
+
+test('end to end: create_session carries the effort level', async ($, on) => {
+  const m = mount(on, { effort: 'medium' })
+  await start($)
+  await command($, '')
+  const creates = m.calls.filter(c => c.tool === 'create_session')
+  expect(creates).toHaveLength(1)
+  expect(creates[0]?.args.effort).toBe('medium')
+})
+
+test('end to end: a server that refuses the effort level gets one more try without it', async ($, on) => {
+  const m = mount(on, { effort: 'high', refuseEffort: 'effort is refused where create_session is pre-approved' })
+  await start($)
+  await command($, '')
+  const creates = m.calls.filter(c => c.tool === 'create_session')
+  expect(creates).toHaveLength(2)
+  expect(creates[1]?.args.effort).toBeUndefined()
+  expect(m.calls.some(c => c.tool === 'set_session_title')).toBe(true)
+})
+
+test('an error not about the effort level is not retried', async ($, on) => {
+  const m = mount(on, { effort: 'high', refuseEffort: 'environment not found' })
+  await start($)
+  const r = await command($, '')
+  expect(m.calls.filter(c => c.tool === 'create_session')).toHaveLength(1)
+  expect(r.text).toContain('environment not found')
+})
+
+test('a second copy of follow-up stays out; other plugins and the copy itself load', () => {
+  const mine = { name: 'follow-up', root: '/root/.claude/plugins/synced/x/follow-up' }
+  const why = secondCopy(mine, { name: 'follow-up', root: '/opt/follow-up', provenance: 'follow-up@inline' })
+  expect(why).toContain('follow-up@inline')
+  expect(why).toContain(mine.root)
+  expect(secondCopy(mine, { ...mine })).toBeUndefined()
+  expect(secondCopy(mine, { name: 'other', root: '/opt/other' })).toBeUndefined()
 })

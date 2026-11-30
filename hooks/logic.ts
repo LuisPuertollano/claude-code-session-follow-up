@@ -198,7 +198,12 @@ export type CurrentSession = {
   parentId?: string
   /** Remote branch the new session clones when `branch` itself is not on the remote yet. */
   sourceBranch?: string
+  /** The session's effort level, as the server records it; the new session gets the same. */
+  effort?: string
 }
+
+/** Effort levels create_session accepts. */
+export const SESSION_EFFORTS = ['low', 'medium', 'high', 'xhigh', 'max'] as const
 
 const obj = (x: unknown): Record<string, unknown> =>
   x && typeof x === 'object' ? (x as Record<string, unknown>) : {}
@@ -255,6 +260,9 @@ export const readSession = (json: unknown): CurrentSession | undefined => {
     unpushed: meta.unpushed_work === true,
     tags: Array.isArray(s.tags) ? s.tags.filter((t): t is string => typeof t === 'string') : [],
     parentId: typeof s.parent_session_id === 'string' ? s.parent_session_id : undefined,
+    effort: (SESSION_EFFORTS as readonly unknown[]).includes(context.effort_level)
+      ? (context.effort_level as string)
+      : undefined,
   }
 }
 
@@ -481,6 +489,7 @@ export const createArgs = (d: ChildData, title: string): Record<string, unknown>
     tags: childTags(d.parent, d.rootId),
   }
   if (d.parent.environment) args.environment_id = d.parent.environment
+  if (d.parent.effort) args.effort = d.parent.effort
   const repo = d.parent.repos[0]
   if (repo) {
     args.source_url = repo
@@ -491,6 +500,26 @@ export const createArgs = (d: ChildData, title: string): Record<string, unknown>
   }
   return args
 }
+
+/** The same arguments without an effort level, for a server that refuses one. */
+export const withoutEffort = (args: Record<string, unknown>): Record<string, unknown> => {
+  const { effort: _effort, ...rest } = args
+  return rest
+}
+
+/** Whether a create_session error is about the effort level, so a second try without it is safe. */
+export const refusedEffort = (message: string): boolean => /\beffort\b/i.test(message)
+
+/**
+ * Why a second copy of this plugin must not load, or undefined when it may.
+ * A cloud session can get follow-up twice: synced from the claude.ai account and
+ * from a folder the environment names in CLAUDE_CODE_PLUGIN_DIRS. The copy that
+ * loaded first keeps the session; the other would add a second command and band.
+ */
+export const secondCopy = (mine: { name: string; root: string }, other: { name: string; root: string; provenance?: string }): string | undefined =>
+  other.name === mine.name && other.root !== mine.root
+    ? `${mine.name} is already loaded from ${mine.root}; this copy (${other.provenance ?? other.root}) stays out`
+    : undefined
 
 /** What Claude reads when no app can show the threshold warning. */
 export const thresholdNote = (p: number): string =>

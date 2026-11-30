@@ -1,5 +1,5 @@
 import { atom, read, update } from 'claude-code'
-import type { EngineInterface, Register } from 'claude-code'
+import type { EngineInterface, PluginRegisterInput, PluginRegisterResult, Register } from 'claude-code'
 
 import type { Options, Phase } from '../types'
 import {
@@ -41,10 +41,13 @@ import {
   readSession,
   repoCandidates,
   repoSlug,
+  refusedEffort,
   rootOf,
+  secondCopy,
   textOf,
   thresholdNote,
   titles,
+  withoutEffort,
 } from './logic'
 import type { CurrentSession, FollowUpReply, FollowUpRequest, GitState } from './logic'
 
@@ -320,7 +323,7 @@ async function followUp($: E, base: Options, here = false): Promise<string> {
     await setPhase($, { kind: 'creating' })
     const t = titles(parent.title, await takenParts($), o.partWord, o.shortTitles)
     const data = { parent, handoff: handoff.text, start: o.newSessionStart, part: t.part, rootId: rootId ?? parent.id }
-    const created = await $.mcp.call(SERVER, 'create_session', createArgs(data, t.child))
+    const created = await createSession($, createArgs(data, t.child))
     if (created.isError) return await fail($, `create_session failed: ${textOf(created.content).slice(0, 400)}`)
     const id = createdId(jsonOf(created.content), textOf(created.content), parent.id)
     if (!id) {
@@ -519,11 +522,12 @@ async function handleRequest($: E, base: Options, req: FollowUpRequest): Promise
     environment: requester.environment,
     repos: requester.repos,
     tags: requester.tags,
+    effort: requester.effort,
   }
   const data = { parent, handoff: req.handoff, start: req.start, part: t.part, rootId: me.id }
   let created
   try {
-    created = await $.mcp.call(SERVER, 'create_session', createArgs(data, t.child))
+    created = await createSession($, createArgs(data, t.child))
   } catch (err) {
     return refuse(`create_session failed: ${String(err)}`)
   }
@@ -605,6 +609,30 @@ async function warnThreshold($: E, p: number): Promise<void> {
 
 // ── The hooks ───────────────────────────────────────────────────────────────
 
+/** create_session; once more without the effort level when the server refuses that field alone. */
+async function createSession($: E, args: Record<string, unknown>) {
+  const created = await $.mcp.call(SERVER, 'create_session', args)
+  if (created.isError && 'effort' in args && refusedEffort(textOf(created.content))) {
+    $.ui.log('follow-up: create_session refused the effort level; creating the session without it')
+    return await $.mcp.call(SERVER, 'create_session', withoutEffort(args))
+  }
+  return created
+}
+
+/** Keeps a second copy of follow-up out of the session: the one loaded first stays. */
+async function oneCopy(
+  $: E,
+  e: PluginRegisterInput,
+  next: (e: PluginRegisterInput) => Promise<PluginRegisterResult>,
+): Promise<PluginRegisterResult> {
+  const why = secondCopy({ name: $.plugin.name, root: $.plugin.root }, e)
+  if (why) {
+    $.ui.log(`follow-up: ${why}`)
+    return { refuse: why }
+  }
+  return next(e)
+}
+
 export const register: Register = (on, opts) => {
   const base = baseOptions(opts as Record<string, unknown>)
   // To warn once each time the threshold is crossed.
@@ -612,6 +640,9 @@ export const register: Register = (on, opts) => {
   // Diagnostics: which apps asked to draw the band, and which connected, since the mod loaded.
   const bandAskedBy: string[] = []
   const connections: string[] = []
+
+  // Synced from the account and named by the environment as well: only one copy loads.
+  on('plugin.register', oneCopy)
 
   on('session.start', async ($, e, next) => {
     await $.command.register({

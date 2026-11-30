@@ -3,6 +3,19 @@
 Every change that reaches `main` bumps `version` in `.claude-plugin/plugin.json`
 and gets a line here, so installs with auto-update pick it up.
 
+## 0.4.3
+
+- The new session gets the effort level of the previous one. If the server
+  refuses that field, follow-up creates the session once more without it, so
+  the follow-up never stops over the effort level.
+- Only one copy of follow-up loads in a session. A cloud session can get it
+  twice: synced from the claude.ai account and from a folder the environment
+  names in `CLAUDE_CODE_PLUGIN_DIRS`. The copy that loads first refuses the
+  other.
+- README: sessions created by follow-up (`create_session`) do not receive the
+  plugins synced to the claude.ai account; how to load follow-up in them
+  through the environment.
+
 ## 0.4.2
 
 - After a pull request is squash-merged and GitHub deletes its branch, the
