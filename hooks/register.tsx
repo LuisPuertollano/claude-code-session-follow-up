@@ -40,6 +40,7 @@ import {
   parseSymref,
   sameTrees,
   pickRemoteBranch,
+  isDefaultName,
   sameBranch,
   readSession,
   repoCandidates,
@@ -147,13 +148,26 @@ async function readGit($: E, folder: string): Promise<GitState | undefined> {
       upstream: tracks ? tracked : undefined,
       ahead: ahead?.exitCode === 0 ? Number(ahead.stdout.trim()) || 0 : 0,
       stash: stash.stdout.split('\n').filter(l => l.trim()).length,
-      onRemote:
-        (holders?.exitCode === 0 ? pickRemoteBranch(holders.stdout.split('\n')) : undefined) ??
-        (tracks ? undefined : await remoteHolder($, folder)),
+      onRemote: tracks ? undefined : await startBranch($, folder, holders),
     }
   } catch {
     return undefined
   }
+}
+
+/**
+ * The remote branch a new session should start from, for a branch with no upstream.
+ * The default branch when it holds HEAD: a clone can keep a leftover branch of an
+ * earlier session that holds it too (ccr-…), and starting from it is less clean.
+ */
+async function startBranch(
+  $: E,
+  folder: string,
+  holders: { exitCode: number; stdout: string } | undefined,
+): Promise<string | undefined> {
+  const listed = holders?.exitCode === 0 ? pickRemoteBranch(holders.stdout.split('\n')) : undefined
+  if (listed && isDefaultName(listed)) return listed
+  return (await remoteHolder($, folder)) ?? listed
 }
 
 /**

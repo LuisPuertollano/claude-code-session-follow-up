@@ -56,7 +56,7 @@ flowchart TD
    - a branch with commits of its own that no remote branch holds, or a
      detached HEAD on a commit no remote branch holds (a fresh branch, or a
      detached HEAD, with nothing of its own is fine: the new session starts
-     from the remote branch that holds it and continues on the session's
+     from the remote branch that holds it (the default branch when it does) and continues on the session's
      branch, the outcome branch the server records;
      when the clone keeps no remote branches, as in a cloud session, GitHub is
      asked which commit its default branch is on),
@@ -370,7 +370,7 @@ did (“This copy: …”).
 | What | Status |
 |---|---|
 | Types (`tsc`) and `claude plugin validate` | ✅ pass |
-| Tests with the simulated engine (`claude plugin test`): 84 cases | ✅ pass, also in CI |
+| Tests with the simulated engine (`claude plugin test`): 86 cases | ✅ pass, also in CI |
 | Real end-to-end follow-up from a cloud session | ✅ works (tested as `relevo`, the Spanish predecessor of this mod) |
 | The “New session” button blocks on a branch not on GitHub, in the desktop app | ✅ checked (0.2.2); 0.2.3 lets a fresh branch with nothing of its own through |
 | The “New session” button end to end in the desktop app, cloud session, 0.2.3 | ⚠️ “Chat session · part 2” was created and the previous one renamed, but the new session could not start: its branch was not on GitHub. Fixed in 0.2.4 and 0.3.1 |
@@ -395,6 +395,14 @@ did (“This copy: …”).
 | The setup script when a session is resumed | ⚠️ part 1, resumed in a new container, had `CLAUDE_CODE_PLUGIN_DIRS` but no `/opt/follow-up` (“Path not found”, 30-11-2026): the script had not run there. A session created by follow-up that is resumed this way would start without the plugin |
 | The new session gets the previous one's effort level, retried without it if refused (0.4.3) | ⏳ tested with the simulated engine only |
 | Mobile app | ⚠️ not verified |
+| `/follow-up` right after a cloud session resumed in a new container (0.4.7) | ⏳ failed on 0.4.6 with “Could not write the handoff (nothing-to-fork)” (30-11-2026); the transcript fallback is tested with the simulated engine only |
+| A chain of six parts, each created by the first session, in another repository (`tests`, Default environment, 30-11-2026, 0.4.9) | ✅ parts 2 to 6 all nested under part 1, with the right `follow-up-of` and `follow-up-root` tags; every earlier part renamed “… → part N”; the witness word reached part 5 and part 6 intact |
+| The part after one whose checkout is on its source branch (0.4.8) | ✅ on 0.4.6 part 3 got `ccr-…` as its outcome branch (30-11-2026); on 0.4.9 part 5's outcome branch was part 1's `claude/peaceful-volta-2vr1vk` |
+| A detached HEAD on a commit GitHub holds (0.4.8) | ✅ part 5 started detached on `ccr-b7287e28-jsc0zz` (`cdfa762`); `/follow-up` on 0.4.9 did not block and created part 6 (30-11-2026) |
+| The model's note for a follow-up message the mod handled (0.4.8) | ✅ on 0.4.6 parts 1 and 2 said a message had arrived empty; on 0.4.9 part 1 summed up “follow-up notice already handled, nothing to do” (30-11-2026) |
+| A new session's `/opt/follow-up` older than `main` | ⚠️ seen on 30-11-2026: created 16:52 UTC with a clone from 16:08 (0.4.7, while `main` had 0.4.8); the synced 0.4.8 was shadowed by it |
+| The folder copy updating itself (0.4.9) | ⏳ tested with the simulated engine only; the git steps (`fetch`, `merge --ff-only` on a depth-1 clone) checked by hand on a copy of `/opt/follow-up` (0.4.5 → 0.4.8) |
+| Starting from the default branch rather than a leftover branch that also holds HEAD (0.4.10) | ⏳ parts were cloned from the old `ccr-b7287e28-jsc0zz` instead of `main` on 0.4.9 (30-11-2026); the fix is tested with the simulated engine only; whether it also avoids the detached HEAD is not known |
 
 ## Development
 
@@ -415,12 +423,6 @@ request.
 | `hooks/register.tsx` | Hooks: start, connections, turns, compaction, `/follow-up`, band and panel; the follow-up flow. |
 | `hooks/logic.ts` | Pure logic: options, command parsing, reading `get_session`, git checks, titles, handoff and `create_session` arguments. |
 | `hooks/follow-up.test.tsx` | Tests. |
-| `/follow-up` right after a cloud session resumed in a new container (0.4.7) | ⏳ failed on 0.4.6 with “Could not write the handoff (nothing-to-fork)” (30-11-2026); the transcript fallback is tested with the simulated engine only |
-| A chain of three parts created by the first session, another repository (`tests`, 30-11-2026, 0.4.6) | ✅ part 2 and part 3 were created by part 1 and nested under it |
-| The part after one whose checkout is on its source branch (0.4.8) | ⏳ on 0.4.6 part 3 got `ccr-…` as its branch, started with a detached HEAD and blocked its own follow-up (30-11-2026); the fix is tested with the simulated engine only |
-| The model's note for a follow-up message the mod handled (0.4.8) | ⏳ on 0.4.6 parts 1 and 2 said a message had arrived empty (30-11-2026); the fix is tested with the simulated engine only |
-| A new session's `/opt/follow-up` older than `main` | ⚠️ seen on 30-11-2026: created 16:52 UTC with a clone from 16:08 (0.4.7, while `main` had 0.4.8); the synced 0.4.8 was shadowed by it |
-| The folder copy updating itself (0.4.9) | ⏳ tested with the simulated engine only; the git steps (`fetch`, `merge --ff-only` on a depth-1 clone) checked by hand on a copy of `/opt/follow-up` (0.4.5 → 0.4.8) |
 
 Each change that reaches `main` bumps `version` in `plugin.json` and adds a line
 to [CHANGELOG.md](CHANGELOG.md).

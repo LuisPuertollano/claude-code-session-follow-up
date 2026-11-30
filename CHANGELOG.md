@@ -3,6 +3,16 @@
 Every change that reaches `main` bumps `version` in `.claude-plugin/plugin.json`
 and gets a line here, so installs with auto-update pick it up.
 
+## 0.4.10
+
+- A new part was cloned from a leftover remote branch that held the same
+  commit (an old `ccr-…`) instead of `main`. When the branch has no upstream,
+  the default branch is now preferred whenever it holds HEAD; another branch
+  that holds it is used only when the default branch does not.
+- README: Verification status updated with the real checks of 30-11-2026 (a
+  chain of six parts; the outcome branch, detached HEAD and handled-message
+  fixes), and rows that had landed in the Development table moved back.
+
 ## 0.4.9
 
 - A copy loaded from a folder (`CLAUDE_CODE_PLUGIN_DIRS=/opt/follow-up`) could
