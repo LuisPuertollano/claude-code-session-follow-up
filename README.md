@@ -301,7 +301,11 @@ this way stays on that computer: it does not reach cloud sessions.
 
 The sessions follow-up creates receive no plugin synced from your claude.ai
 account: checked on 30-11-2026, where part 2 had an empty synced plugin folder
-while part 1, opened from the desktop app, had `follow-up@synced`. To load
+while part 1, opened from the desktop app, had `follow-up@synced`. Asked of
+Anthropic through `/feedback` on 30-11-2026: that sessions created with
+`create_session` get the account's synced plugins too, or that `create_session`
+take a list of plugins. Until then, each cloud environment needs the two
+settings below once. To load
 follow-up in them, have the cloud environment fetch it before Claude starts
 and name it in `CLAUDE_CODE_PLUGIN_DIRS`:
 
