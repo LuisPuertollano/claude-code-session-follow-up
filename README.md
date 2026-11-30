@@ -364,7 +364,7 @@ that loads first keeps the session and the other stays out.
 | Sessions on your own computer: background session with `claude --bg` | ⏳ tested with the simulated engine only (0.2.0) |
 | Synced through the claude.ai account into cloud and terminal sessions | ⏳ documented; to check after adding the marketplace |
 | Synced plugins in a session follow-up creates | ❌ none: part 2 had no `follow-up@synced` while part 1, opened from the desktop app, had it (30-11-2026) |
-| Loading follow-up from a folder in `CLAUDE_CODE_PLUGIN_DIRS` | ✅ a session created with `create_session` in an environment with the setup script and the variable started with `follow-up@inline` 0.4.3 and the `follow-up` command (30-11-2026); a session with no repository, not checked yet |
+| Loading follow-up from a folder in `CLAUDE_CODE_PLUGIN_DIRS` | ✅ a session created with `create_session` in an environment with the setup script and the variable started with `follow-up@inline` 0.4.3 and the `follow-up` command; a session with no repository in another environment so configured had the variable and `/opt/follow-up` at 0.4.5 (30-11-2026) |
 | Only one copy loads when synced and `CLAUDE_CODE_PLUGIN_DIRS` both bring it (0.4.3) | ⏳ tested with the simulated engine only |
 | A later part asks a first session that is asleep (0.4.4) | ❌ on 0.4.3 the request reached part 1's model through the notification queue and the follow-up failed (30-11-2026); the fix is tested with the simulated engine only |
 | The first session reads the requester's record (0.4.5) | ❌ on 0.4.4 part 1 answered “The request did not come from a session of this chain”: `get_session` about another session comes wrapped in an `<other-session …>` note (30-11-2026); the fix is tested with the simulated engine only |
