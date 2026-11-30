@@ -314,9 +314,23 @@ and name it in `CLAUDE_CODE_PLUGIN_DIRS`:
 
 - **Environment variable:** `CLAUDE_CODE_PLUGIN_DIRS=/opt/follow-up`
 
-It then loads as `follow-up@inline`, at the version on `main` when the session
-starts. Sessions you open yourself get it synced as well; from 0.4.3 the copy
-that loads first keeps the session and the other stays out.
+It then loads as `follow-up@inline`. Two things to know:
+
+- **The folder copy wins.** In a session that also gets follow-up synced from
+  your account, Claude Code loads the folder copy and leaves the synced one out
+  (“follow-up@inline on this machine has the same name and takes precedence”),
+  so syncing the marketplace does not update it.
+- **The folder can be older than `main`.** A new session can start with a
+  `/opt/follow-up` the setup script filled earlier: on 30-11-2026 a session
+  created at 16:52 UTC had a clone made at 16:08, before the last merge. A
+  resumed session keeps its disk and does not run the script again.
+
+So from 0.4.9 the folder copy updates itself: at the start of a session, if its
+folder is a clean clone of this repository and `main` has moved on, it
+fast-forwards (`git fetch` + `git merge --ff-only`), shows a toast, and the new
+version loads with the next session or reload. A folder with local changes, or
+a clone of another repository, is left alone. `/follow-up status` says what it
+did (“This copy: …”).
 
 ## Requirements and limits
 
@@ -356,7 +370,7 @@ that loads first keeps the session and the other stays out.
 | What | Status |
 |---|---|
 | Types (`tsc`) and `claude plugin validate` | ✅ pass |
-| Tests with the simulated engine (`claude plugin test`): 80 cases | ✅ pass, also in CI |
+| Tests with the simulated engine (`claude plugin test`): 84 cases | ✅ pass, also in CI |
 | Real end-to-end follow-up from a cloud session | ✅ works (tested as `relevo`, the Spanish predecessor of this mod) |
 | The “New session” button blocks on a branch not on GitHub, in the desktop app | ✅ checked (0.2.2); 0.2.3 lets a fresh branch with nothing of its own through |
 | The “New session” button end to end in the desktop app, cloud session, 0.2.3 | ⚠️ “Chat session · part 2” was created and the previous one renamed, but the new session could not start: its branch was not on GitHub. Fixed in 0.2.4 and 0.3.1 |
@@ -405,6 +419,8 @@ request.
 | A chain of three parts created by the first session, another repository (`tests`, 30-11-2026, 0.4.6) | ✅ part 2 and part 3 were created by part 1 and nested under it |
 | The part after one whose checkout is on its source branch (0.4.8) | ⏳ on 0.4.6 part 3 got `ccr-…` as its branch, started with a detached HEAD and blocked its own follow-up (30-11-2026); the fix is tested with the simulated engine only |
 | The model's note for a follow-up message the mod handled (0.4.8) | ⏳ on 0.4.6 parts 1 and 2 said a message had arrived empty (30-11-2026); the fix is tested with the simulated engine only |
+| A new session's `/opt/follow-up` older than `main` | ⚠️ seen on 30-11-2026: created 16:52 UTC with a clone from 16:08 (0.4.7, while `main` had 0.4.8); the synced 0.4.8 was shadowed by it |
+| The folder copy updating itself (0.4.9) | ⏳ tested with the simulated engine only; the git steps (`fetch`, `merge --ff-only` on a depth-1 clone) checked by hand on a copy of `/opt/follow-up` (0.4.5 → 0.4.8) |
 
 Each change that reaches `main` bumps `version` in `plugin.json` and adds a line
 to [CHANGELOG.md](CHANGELOG.md).

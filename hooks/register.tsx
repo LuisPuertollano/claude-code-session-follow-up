@@ -48,6 +48,8 @@ import {
   rootOf,
   deeperNote,
   handledNote,
+  isOwnRepo,
+  versionOf,
   secondCopy,
   textOf,
   thresholdNote,
@@ -255,6 +257,55 @@ async function fail($: E, message: string): Promise<string> {
   await setPhase($, { kind: 'error', message })
   $.ui.toast(message)
   return `No new session was created. ${message}`
+}
+
+/** What the last self-update did, for /follow-up status. */
+let selfUpdated: string | undefined
+
+/**
+ * A copy loaded from a folder (CLAUDE_CODE_PLUGIN_DIRS) can be older than main: an
+ * environment can hand a new session a folder its setup script filled earlier. When
+ * the folder is a clean clone of this repository and main moved on, fast-forward it;
+ * the new code loads with the next session or reload. Anything else leaves it alone.
+ */
+async function selfUpdate($: E): Promise<void> {
+  const root = $.plugin.root
+  const step = async (args: string[]) => {
+    const r = await git($, root, args)
+    return r.exitCode === 0 ? r.stdout.trim() : undefined
+  }
+  try {
+    if ((await step(['rev-parse', '--show-toplevel'])) !== root.replace(/\/+$/, '')) return
+    const origin = await step(['remote', 'get-url', 'origin'])
+    if (!origin || !isOwnRepo(origin)) return
+    if ((await step(['status', '--porcelain'])) !== '') {
+      selfUpdated = `not updated: ${root} has local changes`
+      return
+    }
+    if ((await step(['fetch', '-q', 'origin', 'main'])) === undefined) {
+      selfUpdated = 'not updated: could not fetch main'
+      return
+    }
+    const head = await step(['rev-parse', 'HEAD'])
+    const tip = await step(['rev-parse', 'FETCH_HEAD'])
+    if (!head || !tip || head === tip) {
+      selfUpdated = 'up to date with main'
+      return
+    }
+    const before = versionOf((await step(['show', 'HEAD:.claude-plugin/plugin.json'])) ?? '')
+    if ((await step(['merge', '-q', '--ff-only', 'FETCH_HEAD'])) === undefined) {
+      selfUpdated = 'not updated: main cannot be fast-forwarded onto this copy'
+      return
+    }
+    const after = versionOf((await step(['show', 'HEAD:.claude-plugin/plugin.json'])) ?? '')
+    selfUpdated = `updated ${before ?? '?'} → ${after ?? '?'}; it loads with the next session or reload`
+    $.ui.log(`follow-up: ${selfUpdated}`)
+    $.ui.toast(`follow-up ${selfUpdated}.`)
+  } catch (err) {
+    selfUpdated = `not updated: ${String(err)}`
+  } finally {
+    if (selfUpdated?.startsWith('not updated')) $.ui.log(`follow-up: ${selfUpdated}`)
+  }
 }
 
 /** Model for the handoff when there is nothing to fork and the session's own is unknown. */
@@ -717,6 +768,8 @@ export const register: Register = (on, opts) => {
     // A follow-up left half-way by an earlier load of the mod is not running any more.
     await update($, phase, p => (RUNNING.includes(p.kind) ? IDLE : p))
     await readContext($)
+    // In the background: the session starts without waiting for the network.
+    void selfUpdate($).catch(() => undefined)
     return next(e)
   })
 
@@ -817,6 +870,7 @@ export const register: Register = (on, opts) => {
             `Session server (${SERVER}): ${server}`,
             `Context: ${c ?? '–'} %`,
             `State: ${describePhase(p)}`,
+            `This copy: ${selfUpdated ?? 'not checked against main (not a clone of the repository, or still checking)'}`,
             `Connected apps: ${surfaces.length ? surfaces.join(', ') : 'none'}`,
             `Connections since the mod loaded: ${connections.length ? connections.slice(-6).join(' · ') : 'none'}`,
             bandAskedBy.length
