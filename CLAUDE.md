@@ -21,8 +21,13 @@ auto-update, so `main` must always pass its checks.
   `.claude-plugin/`), bump `version` in `.claude-plugin/plugin.json` and add a
   line to `CHANGELOG.md`, so auto-update picks it up. Documentation-only changes
   keep the version.
-- Keep the README's "Verification status" honest: mark what was only tested
-  with the simulated engine, and what was checked in a real session.
+- Keep the "Verification status" (`docs/verification.md`) honest: mark what
+  was only tested with the simulated engine, and what was checked in a real
+  session.
+- Documentation is in English and Spanish: `README.md` / `README.es.md`,
+  `docs/guide.md` / `docs/es/guia.md`. A change to one updates the other.
+  The website and images are generated: edit `docs/assets/src/make_site.py`
+  or `make_assets.py` and run them, never the generated files by hand.
 - Every function that takes `$` is declared at the top level of
   `hooks/register.tsx`; `claude plugin validate` requires it.
 - The repository is public: no secrets, keys or personal data.
