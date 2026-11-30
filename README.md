@@ -257,7 +257,7 @@ Where it loads, per the
 
 | Where | Synced plugins load? |
 |---|---|
-| Cloud sessions (claude.ai/code, apps) | ✅ when the session starts |
+| Cloud sessions (claude.ai/code, apps) | ✅ when the session starts, but not in the sessions follow-up creates (see below) |
 | Terminal sessions signed in with your claude.ai account | ✅ synced in the background at each start (`/reload-plugins` or a restart to load it in a running session) |
 | Desktop-app local sessions and Remote Control | not documented; they run the local CLI, so most likely yes |
 
@@ -287,6 +287,27 @@ message and loads new versions at the next launch
 ([docs](https://code.claude.com/docs/en/plugins/install)). A plugin installed
 this way stays on that computer: it does not reach cloud sessions.
 
+### Cloud sessions that follow-up creates
+
+The sessions follow-up creates receive no plugin synced from your claude.ai
+account: checked on 30-11-2026, where part 2 had an empty synced plugin folder
+while part 1, opened from the desktop app, had `follow-up@synced`. To load
+follow-up in them, have the cloud environment fetch it before Claude starts
+and name it in `CLAUDE_CODE_PLUGIN_DIRS`:
+
+- **Setup script** of the environment (Settings of the environment):
+
+  ```bash
+  rm -rf /opt/follow-up
+  git clone --depth 1 https://github.com/LuisPuertollano/claude-code-session-follow-up /opt/follow-up || true
+  ```
+
+- **Environment variable:** `CLAUDE_CODE_PLUGIN_DIRS=/opt/follow-up`
+
+It then loads as `follow-up@inline`, at the version on `main` when the session
+starts. Sessions you open yourself get it synced as well; from 0.4.3 the copy
+that loads first keeps the session and the other stays out.
+
 ## Requirements and limits
 
 - **Two ways to create the new session.** In a cloud session the follow-up
@@ -298,9 +319,16 @@ this way stays on that computer: it does not reach cloud sessions.
 - **Several repositories.** `create_session` takes a single `source_url`, so
   the new session starts with the first repository and is told to attach the
   others itself with `add_repo`.
-- **The effort level is not copied** to the new session: `create_session`
-  refuses it in some contexts, and that failure would stop the follow-up. The
-  model and the permission mode are inherited.
+- **The effort level is copied** to the new session (0.4.3). `create_session`
+  refuses it in some contexts; then follow-up creates the session again
+  without it, so the follow-up does not stop. The model and the permission
+  mode are inherited.
+- **The new session does not get your account's plugins.** A session that
+  follow-up creates with `create_session` starts with no plugin synced from
+  your claude.ai account, follow-up included, so `/follow-up` is not there to
+  continue the chain. `create_session` has no field for plugins. To load
+  follow-up in those sessions too, see
+  [Cloud sessions that follow-up creates](#cloud-sessions-that-follow-up-creates).
 - **Nesting depth.** The server reports a session lineage limit of 8. With
   `nest_under: first` every part is one level under the first, so a chain does
   not run into it; with `previous` it may stop after about 8 links (not
@@ -318,7 +346,7 @@ this way stays on that computer: it does not reach cloud sessions.
 | What | Status |
 |---|---|
 | Types (`tsc`) and `claude plugin validate` | ✅ pass |
-| Tests with the simulated engine (`claude plugin test`): 63 cases | ✅ pass, also in CI |
+| Tests with the simulated engine (`claude plugin test`): 69 cases | ✅ pass, also in CI |
 | Real end-to-end follow-up from a cloud session | ✅ works (tested as `relevo`, the Spanish predecessor of this mod) |
 | The “New session” button blocks on a branch not on GitHub, in the desktop app | ✅ checked (0.2.2); 0.2.3 lets a fresh branch with nothing of its own through |
 | The “New session” button end to end in the desktop app, cloud session, 0.2.3 | ⚠️ “Chat session · part 2” was created and the previous one renamed, but the new session could not start: its branch was not on GitHub. Fixed in 0.2.4 and 0.3.1 |
@@ -335,6 +363,10 @@ this way stays on that computer: it does not reach cloud sessions.
 | Variant B: a group you made creates every part (0.4.0) | ⏳ tested with the simulated engine only; that “Nest in” sets the parent the server reports is not checked |
 | Sessions on your own computer: background session with `claude --bg` | ⏳ tested with the simulated engine only (0.2.0) |
 | Synced through the claude.ai account into cloud and terminal sessions | ⏳ documented; to check after adding the marketplace |
+| Synced plugins in a session follow-up creates | ❌ none: part 2 had no `follow-up@synced` while part 1, opened from the desktop app, had it (30-11-2026) |
+| Loading follow-up from a folder in `CLAUDE_CODE_PLUGIN_DIRS` | ✅ `claude plugin list` shows `follow-up@inline` 0.4.2 loaded (30-11-2026); in a session started by the environment's setup script, not checked yet |
+| Only one copy loads when synced and `CLAUDE_CODE_PLUGIN_DIRS` both bring it (0.4.3) | ⏳ tested with the simulated engine only |
+| The new session gets the previous one's effort level, retried without it if refused (0.4.3) | ⏳ tested with the simulated engine only |
 | Mobile app | ⚠️ not verified |
 
 ## Development
