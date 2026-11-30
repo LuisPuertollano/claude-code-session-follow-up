@@ -48,6 +48,7 @@ import {
   refusedEffort,
   rootOf,
   deeperNote,
+  archivedTargetNote,
   handledNote,
   isOwnRepo,
   compareVersions,
@@ -461,9 +462,17 @@ async function followUp($: E, base: Options, here = false): Promise<string> {
     if (!handoff.text.trim()) return await fail($, 'The handoff came back empty.')
 
     // 4. Under the first session of the chain: it creates the new one and answers.
-    const rootId = rootOf(parent)
+    let rootId = rootOf(parent)
     // first: the chain's first session; group: the session you nested this one in.
-    const target = o.nestUnder === 'first' ? rootId : o.nestUnder === 'group' ? parent.parentId : undefined
+    let target = o.nestUnder === 'first' ? rootId : o.nestUnder === 'group' ? parent.parentId : undefined
+    // An archived session takes no messages: this one creates the part, and with
+    // nest first becomes the chain's first session, so the parts stop going deeper.
+    if (!here && target && target !== parent.id && (await sessionById($, target))?.archived) {
+      const nowFirst = o.nestUnder === 'first'
+      checked.notes.push(archivedTargetNote(target, nowFirst))
+      if (nowFirst) rootId = parent.id
+      target = parent.id
+    }
     if (o.nestUnder === 'group' && !parent.parentId) {
       checked.notes.push(
         'To group the parts: create an empty session named after the task, nest this one in it (right click → Nest in), and follow up again; the group then creates every part.',

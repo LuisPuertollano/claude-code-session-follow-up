@@ -3,6 +3,14 @@
 Every change that reaches `main` bumps `version` in `.claude-plugin/plugin.json`
 and gets a line here, so installs with auto-update pick it up.
 
+## 0.4.12
+
+- When the first session of the chain is archived, `/follow-up` no longer sends
+  it the request (an archived session takes no messages): this session creates
+  the new part and becomes the chain's first one, so later parts go under it
+  instead of one level deeper each time. With `nest group` and the group
+  archived, the part is created under this session.
+
 ## 0.4.11
 
 - `/follow-up status` says which version is running and from which folder
