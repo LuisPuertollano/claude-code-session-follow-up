@@ -35,6 +35,7 @@ import {
   partsInList,
   parseCommand,
   parseSymref,
+  sameTrees,
   pickRemoteBranch,
   sameBranch,
   readSession,
@@ -159,7 +160,10 @@ async function remoteHolder($: E, folder: string): Promise<string | undefined> {
   const fetched = await git($, folder, ['fetch', '--quiet', ...(shallow ? ['--depth=200'] : []), 'origin', remote.branch])
   if (fetched.exitCode !== 0) return undefined
   const held = await git($, folder, ['merge-base', '--is-ancestor', 'HEAD', 'FETCH_HEAD'])
-  return held.exitCode === 0 ? remote.branch : undefined
+  if (held.exitCode === 0) return remote.branch
+  // A squash merge puts the same content on the default branch under a new commit.
+  const trees = await git($, folder, ['rev-parse', 'HEAD^{tree}', 'FETCH_HEAD^{tree}'])
+  return trees.exitCode === 0 && sameTrees(trees.stdout) ? remote.branch : undefined
 }
 
 async function checkGit(
@@ -201,10 +205,11 @@ async function checkGit(
       // The new session clones this from GitHub: make sure it is really there.
       let clone = sourceBranch ?? branch
       let there = await git($, found.folder, ['ls-remote', '--exit-code', '--heads', 'origin', clone])
-      if (there.exitCode === 2 && !found.upstream) {
-        // A local origin/<branch> ref can name a branch GitHub does not have (a cloud
-        // clone makes one for the session branch before it is ever pushed). Ask
-        // GitHub's default branch instead: if it holds HEAD, nothing is lost.
+      if (there.exitCode === 2) {
+        // A local origin/<branch> ref can name a branch GitHub does not have: a cloud
+        // clone makes one for the session branch before it is ever pushed, and GitHub
+        // deletes a branch when its pull request is merged. Ask GitHub's default branch
+        // instead: if it holds HEAD, or the same content after a squash merge, nothing is lost.
         const held = await remoteHolder($, found.folder)
         if (held) {
           sourceBranch = held

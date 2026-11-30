@@ -3,6 +3,14 @@
 Every change that reaches `main` bumps `version` in `.claude-plugin/plugin.json`
 and gets a line here, so installs with auto-update pick it up.
 
+## 0.4.2
+
+- After a pull request is squash-merged and GitHub deletes its branch, the
+  session's branch is gone from GitHub and its last commit is not on `main`,
+  only its content is. Follow-up blocked there; it now starts the new session
+  from the default branch when that branch has the same content (same tree),
+  whether or not the local branch tracks a remote one.
+
 ## 0.4.1
 
 - A cloud clone can keep a local `origin/<branch>` ref for the session branch
