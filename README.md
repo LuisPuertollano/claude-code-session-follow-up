@@ -334,7 +334,9 @@ folder is a clean clone of this repository and `main` has moved on, it
 fast-forwards (`git fetch` + `git merge --ff-only`), shows a toast, and the new
 version loads with the next session or reload. A folder with local changes, or
 a clone of another repository, is left alone. `/follow-up status` says what it
-did (“This copy: …”).
+did (“This copy: …”), which version is running and from where (“Running: …”),
+and whether your account also has follow-up synced (“Account copy: …”). When the
+account copy is newer than the one running, a toast says so at session start.
 
 ## Requirements and limits
 
@@ -374,7 +376,7 @@ did (“This copy: …”).
 | What | Status |
 |---|---|
 | Types (`tsc`) and `claude plugin validate` | ✅ pass |
-| Tests with the simulated engine (`claude plugin test`): 86 cases | ✅ pass, also in CI |
+| Tests with the simulated engine (`claude plugin test`): 89 cases | ✅ pass, also in CI |
 | Real end-to-end follow-up from a cloud session | ✅ works (tested as `relevo`, the Spanish predecessor of this mod) |
 | The “New session” button blocks on a branch not on GitHub, in the desktop app | ✅ checked (0.2.2); 0.2.3 lets a fresh branch with nothing of its own through |
 | The “New session” button end to end in the desktop app, cloud session, 0.2.3 | ⚠️ “Chat session · part 2” was created and the previous one renamed, but the new session could not start: its branch was not on GitHub. Fixed in 0.2.4 and 0.3.1 |
@@ -407,6 +409,7 @@ did (“This copy: …”).
 | A new session's `/opt/follow-up` older than `main` | ⚠️ seen on 30-11-2026: created 16:52 UTC with a clone from 16:08 (0.4.7, while `main` had 0.4.8); the synced 0.4.8 was shadowed by it |
 | The folder copy updating itself (0.4.9) | ⏳ tested with the simulated engine only; the git steps (`fetch`, `merge --ff-only` on a depth-1 clone) checked by hand on a copy of `/opt/follow-up` (0.4.5 → 0.4.8) |
 | Starting from the default branch rather than a leftover branch that also holds HEAD (0.4.10) | ⏳ parts were cloned from the old `ccr-b7287e28-jsc0zz` instead of `main` on 0.4.9 (30-11-2026); the fix is tested with the simulated engine only; whether it also avoids the detached HEAD is not known |
+| `/follow-up status` shows the running version and a shadowed account copy (0.4.11) | ⏳ tested with the simulated engine only |
 
 ## Development
 

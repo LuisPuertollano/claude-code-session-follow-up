@@ -631,6 +631,24 @@ export const versionOf = (json: string): string | undefined => {
   }
 }
 
+/** Compares two dotted versions: below 0 when a is older, 0 when equal, above 0 when newer. */
+export const compareVersions = (a: string, b: string): number => {
+  const pa = a.split('.').map(n => Number.parseInt(n, 10) || 0)
+  const pb = b.split('.').map(n => Number.parseInt(n, 10) || 0)
+  for (let i = 0; i < Math.max(pa.length, pb.length); i++) {
+    const d = (pa[i] ?? 0) - (pb[i] ?? 0)
+    if (d !== 0) return d
+  }
+  return 0
+}
+
+/** What /follow-up status and the toast say about a copy synced from the account. */
+export const syncedNote = (loaded: string | undefined, synced: string | undefined): string | undefined => {
+  if (!synced) return undefined
+  if (!loaded || compareVersions(synced, loaded) <= 0) return `also synced from your account at ${synced}, not loaded (the folder copy takes precedence)`
+  return `your account has ${synced}, newer than the loaded ${loaded}, but the folder copy takes precedence; it updates itself from main and loads with the next session`
+}
+
 export const thresholdNote = (p: number): string =>
   `[follow-up] This session's context is at ${p} %. At the end of your next reply, tell the user so in one line, in their language, and remind them that /follow-up continues in a new session without compacting this one. Do not start the follow-up yourself.`
 

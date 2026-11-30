@@ -13,6 +13,8 @@ import {
   encodeRequest,
   rootOf,
   isOwnRepo,
+  compareVersions,
+  syncedNote,
   versionOf,
   transcriptText,
   deeperNote,
@@ -123,6 +125,7 @@ const mount = (
     nothingToFork?: boolean
     outcome?: string
     pluginClone?: { behind: boolean; dirty?: boolean }
+    synced?: string
     transcript?: unknown[]
   } = {},
 ) => {
@@ -174,6 +177,9 @@ const mount = (
       const out = o.bgOutput ?? 'Started in the background: 1b9d6bcd-bbfd-4b2d-9b5d-ab8dfbbd4bed'
       return { value: { exitCode: 0, stdout: out, stderr: '', isStdoutTruncated: false, isStderrTruncated: false } }
     }
+    if (e.argv[0] === 'sh') {
+      return { value: { exitCode: 0, stdout: '/cfg', stderr: '', isStdoutTruncated: false, isStderrTruncated: false } }
+    }
     const pc = o.pluginClone
     const ok = (stdout: string) => ({
       value: { exitCode: 0, stdout, stderr: '', isStdoutTruncated: false, isStderrTruncated: false },
@@ -200,6 +206,28 @@ const mount = (
     return { value: { isAnswered: true, text: '## Goal\nTry the follow-up.', usage: {} } as never }
   })
   on('session.messages', () => ({ value: (o.transcript ?? []) as never }))
+  const SYNCED = '/cfg/plugins/synced'
+  on('fs.exists', (_, e) => ({ value: e.path === SYNCED && o.synced !== undefined }))
+  on('fs.list', (_, e) => {
+    if (e.path === SYNCED) return { value: [{ name: 'acct', kind: 'dir', size: 0, mtimeMs: 0, isLink: false }] as never }
+    if (e.path === `${SYNCED}/acct`) {
+      return {
+        value: [
+          { name: 'other', kind: 'dir', size: 0, mtimeMs: 0, isLink: false },
+          { name: 'fu', kind: 'dir', size: 0, mtimeMs: 0, isLink: false },
+        ] as never,
+      }
+    }
+    return { value: [] as never }
+  })
+  on('fs.read', (_, e) => {
+    if (e.path === `${SYNCED}/acct/fu/.claude-plugin/plugin.json`) {
+      return { value: JSON.stringify({ name: 'follow-up', version: o.synced }) }
+    }
+    if (e.path === `${SYNCED}/acct/other/.claude-plugin/plugin.json`) return { value: '{"name":"design","version":"9.9.9"}' }
+    if (e.path.endsWith('/.claude-plugin/plugin.json')) return { value: '{"name":"follow-up","version":"0.4.10"}' }
+    throw new Error('ENOENT')
+  })
   on('model.complete', (_, e) => {
     completes.push(e as never)
     return { value: { isAnswered: true, text: '## Goal\nFrom the transcript.', usage: {} } as never }
@@ -1369,4 +1397,29 @@ test('a leftover remote branch is still used when main does not hold HEAD', asyn
   await start($)
   expect((await command($, '')).text).toContain('New session created')
   expect(m.calls.find(c => c.tool === 'create_session')?.args.source_revision).toBe('ccr-old')
+})
+
+test('status says which version runs and whether a newer account copy is shadowed', async ($, on) => {
+  const m = mount(on, { synced: '0.5.0' })
+  await start($)
+  await settle()
+  const r = (await command($, 'status')).text
+  expect(r).toContain('Running: 0.4.10')
+  expect(r).toContain('your account has 0.5.0, newer than the loaded 0.4.10')
+  expect(m.toasts.some(t => t.includes('your account has 0.5.0'))).toBe(true)
+})
+
+test('an account copy that is not newer is only mentioned in status', async ($, on) => {
+  const m = mount(on, { synced: '0.4.10' })
+  await start($)
+  await settle()
+  expect((await command($, 'status')).text).toContain('also synced from your account at 0.4.10, not loaded')
+  expect(m.toasts.some(t => t.includes('your account has'))).toBe(false)
+})
+
+test('versions compare part by part', () => {
+  expect(compareVersions('0.4.10', '0.4.9')).toBeGreaterThan(0)
+  expect(compareVersions('0.4.9', '0.4.10')).toBeLessThan(0)
+  expect(compareVersions('1.0', '1.0.0')).toBe(0)
+  expect(syncedNote('0.4.10', undefined)).toBeUndefined()
 })

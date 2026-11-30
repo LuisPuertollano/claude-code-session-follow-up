@@ -50,6 +50,8 @@ import {
   deeperNote,
   handledNote,
   isOwnRepo,
+  compareVersions,
+  syncedNote,
   versionOf,
   secondCopy,
   textOf,
@@ -319,6 +321,61 @@ async function selfUpdate($: E): Promise<void> {
     selfUpdated = `not updated: ${String(err)}`
   } finally {
     if (selfUpdated?.startsWith('not updated')) $.ui.log(`follow-up: ${selfUpdated}`)
+  }
+}
+
+/** The version this copy had on disk when it loaded: the code that runs. */
+let loadedVersion: string | undefined
+/** A follow-up synced from the claude.ai account that this folder copy shadows. */
+let accountCopy: string | undefined
+
+async function readVersion($: E, folder: string): Promise<string | undefined> {
+  try {
+    const text = await $.fs.read(`${folder}/.claude-plugin/plugin.json`)
+    return typeof text === 'string' ? versionOf(text) : undefined
+  } catch {
+    return undefined
+  }
+}
+
+/**
+ * The version of a follow-up synced from the account, when this copy is another one
+ * (a folder in CLAUDE_CODE_PLUGIN_DIRS shadows it). Synced plugins sit under
+ * <config dir>/plugins/synced/<account>/<plugin>/.
+ */
+async function syncedVersion($: E): Promise<string | undefined> {
+  try {
+    const dir = await $.process.run(['sh', '-c', 'printf %s "${CLAUDE_CONFIG_DIR:-$HOME/.claude}"'], { timeoutMs: 5_000 })
+    const base = `${dir.stdout.trim()}/plugins/synced`
+    if (dir.exitCode !== 0 || !(await $.fs.exists(base))) return undefined
+    for (const account of await $.fs.list(base)) {
+      if (account.kind !== 'dir' && !account.isLink) continue
+      for (const plugin of await $.fs.list(`${base}/${account.name}`)) {
+        const folder = `${base}/${account.name}/${plugin.name}`
+        if ((plugin.kind !== 'dir' && !plugin.isLink) || folder === $.plugin.root) continue
+        try {
+          const text = await $.fs.read(`${folder}/.claude-plugin/plugin.json`)
+          const manifest = typeof text === 'string' ? (JSON.parse(text) as { name?: unknown; version?: unknown }) : {}
+          if (manifest.name === $.plugin.name && typeof manifest.version === 'string') return manifest.version
+        } catch {
+          // not a plugin folder
+        }
+      }
+    }
+  } catch {
+    // no synced plugins here
+  }
+  return undefined
+}
+
+/** Notes which version runs and whether a newer one from the account is shadowed. */
+async function checkCopies($: E): Promise<void> {
+  loadedVersion = await readVersion($, $.plugin.root)
+  const synced = await syncedVersion($)
+  accountCopy = syncedNote(loadedVersion, synced)
+  if (synced && loadedVersion && compareVersions(synced, loadedVersion) > 0) {
+    $.ui.log(`follow-up: ${accountCopy}`)
+    $.ui.toast(`follow-up ${loadedVersion} is running; your account has ${synced}.`)
   }
 }
 
@@ -783,7 +840,10 @@ export const register: Register = (on, opts) => {
     await update($, phase, p => (RUNNING.includes(p.kind) ? IDLE : p))
     await readContext($)
     // In the background: the session starts without waiting for the network.
-    void selfUpdate($).catch(() => undefined)
+    void checkCopies($)
+      .catch(() => undefined)
+      .then(() => selfUpdate($))
+      .catch(() => undefined)
     return next(e)
   })
 
@@ -884,7 +944,9 @@ export const register: Register = (on, opts) => {
             `Session server (${SERVER}): ${server}`,
             `Context: ${c ?? '–'} %`,
             `State: ${describePhase(p)}`,
+            `Running: ${loadedVersion ?? 'unknown'} from ${$.plugin.root}`,
             `This copy: ${selfUpdated ?? 'not checked against main (not a clone of the repository, or still checking)'}`,
+            ...(accountCopy ? [`Account copy: ${accountCopy}`] : []),
             `Connected apps: ${surfaces.length ? surfaces.join(', ') : 'none'}`,
             `Connections since the mod loaded: ${connections.length ? connections.slice(-6).join(' · ') : 'none'}`,
             bandAskedBy.length
