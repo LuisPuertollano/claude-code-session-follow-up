@@ -12,6 +12,7 @@ import {
   encodeReply,
   encodeRequest,
   rootOf,
+  deeperNote,
   childTags,
   createArgs,
   createdId,
@@ -736,12 +737,20 @@ test('with nest previous, or with /follow-up here, the new session is created un
   expect(m.sent).toHaveLength(0)
 })
 
-test('/follow-up here skips the first session', async ($, on) => {
+test('/follow-up here skips the first session and says the part sits one level deeper', async ($, on) => {
   const m = mount(on, { self: session(REQ_ID, 'Mod · part 2', [`follow-up-of:${ROOT_ID}`]) })
   await start($)
-  await command($, 'here')
+  const r = await command($, 'here')
   expect(m.calls.some(c => c.tool === 'create_session')).toBe(true)
   expect(m.sent).toHaveLength(0)
+  expect(r.text).toContain('Nest in')
+  expect(r.text).toContain(ROOT_ID)
+})
+
+test('the deeper note only when the part should have gone under another session', () => {
+  expect(deeperNote('a', 'root')).toContain('Nest in')
+  expect(deeperNote('a', 'a')).toBeUndefined()
+  expect(deeperNote('a', undefined)).toBeUndefined()
 })
 
 test('the first session creates the next part for its chain, renames itself and answers', async ($, on) => {

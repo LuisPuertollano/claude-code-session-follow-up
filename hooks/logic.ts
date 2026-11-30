@@ -534,6 +534,16 @@ export const secondCopy = (mine: { name: string; root: string }, other: { name: 
     : undefined
 
 /** What Claude reads when no app can show the threshold warning. */
+/**
+ * A session is nested under the one that creates it; the server has no way to name
+ * another parent. Created here while the chain has a first session elsewhere, the
+ * new part sits one level deeper than the others (with nest first or group): say so, and how to move it.
+ */
+export const deeperNote = (parentId: string, targetId: string | undefined): string | undefined =>
+  targetId && targetId !== parentId
+    ? `It is nested under this session, not under ${SESSION_URL}${targetId} like the other parts: a session always goes under the one that creates it. To move it, right-click it in the session list → Nest in → that session.`
+    : undefined
+
 export const thresholdNote = (p: number): string =>
   `[follow-up] This session's context is at ${p} %. At the end of your next reply, tell the user so in one line, in their language, and remind them that /follow-up continues in a new session without compacting this one. Do not start the follow-up yourself.`
 
