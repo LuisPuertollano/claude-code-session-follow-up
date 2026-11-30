@@ -3,6 +3,14 @@
 Every change that reaches `main` bumps `version` in `.claude-plugin/plugin.json`
 and gets a line here, so installs with auto-update pick it up.
 
+## 0.4.11
+
+- `/follow-up status` says which version is running and from which folder
+  (“Running: …”), not only what the folder copy did against `main`.
+- It also says whether follow-up is synced from your claude.ai account in the
+  same session, where the folder copy shadows it (“Account copy: …”); when the
+  account copy is newer than the one running, a toast says so at session start.
+
 ## 0.4.10
 
 - A new part was cloned from a leftover remote branch that held the same
