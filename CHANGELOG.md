@@ -3,6 +3,14 @@
 Every change that reaches `main` bumps `version` in `.claude-plugin/plugin.json`
 and gets a line here, so installs with auto-update pick it up.
 
+## 1.0.0
+
+- First release. The plugin works as in 0.4.12; what changes is around it:
+  a shorter README with diagrams, a Spanish README and guide
+  (`README.es.md`, `docs/es/guia.md`), the full guide in `docs/guide.md`, the
+  verification status in `docs/verification.md`, and a website
+  (https://luispuertollano.github.io/claude-code-session-follow-up/).
+
 ## 0.4.12
 
 - When the first session of the chain is archived, `/follow-up` no longer sends
