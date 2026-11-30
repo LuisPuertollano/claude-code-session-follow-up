@@ -127,7 +127,10 @@ server records it). The group's mod takes the message before its model sees
 it, checks with the server that the sender belongs to it, creates the next
 part, and answers; the sender then shows the link and renames itself. If the
 group does not answer within four minutes, “Create it under this session” or
-`/follow-up here` creates the new session under the current one. `previous`
+`/follow-up here` creates the new session under the current one: a session
+always goes under the one that creates it, so that part sits one level deeper
+than the others. Follow-up says so and how to move it (right-click → Nest in →
+the first session). `previous`
 nests each new session under the one it follows, a level deeper each time.
 
 ## Using it

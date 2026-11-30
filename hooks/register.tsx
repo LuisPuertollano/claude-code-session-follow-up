@@ -44,6 +44,7 @@ import {
   repoSlug,
   refusedEffort,
   rootOf,
+  deeperNote,
   secondCopy,
   textOf,
   thresholdNote,
@@ -317,7 +318,7 @@ async function followUp($: E, base: Options, here = false): Promise<string> {
     if (!here && target && target !== parent.id) {
       const asked = await askRoot($, parent, target, handoff.text, o.newSessionStart)
       if (asked) return asked
-      checked.notes.push('The first session could not be reached, so the new session goes under this one.')
+      checked.notes.push('The first session could not be reached, so this session created the new one itself.')
     }
 
     // 5. Or here: same environment, repository and branch, linked to this one.
@@ -336,6 +337,8 @@ async function followUp($: E, base: Options, here = false): Promise<string> {
     const child = { id, title: t.child, url: `${SESSION_URL}${id}` }
 
     const notes = [...checked.notes]
+    const deeper = deeperNote(parent.id, target)
+    if (deeper) notes.push(deeper)
     if (parent.repos.length > 1) {
       notes.push(
         `The new session starts with ${repoSlug(parent.repos[0] ?? '')} and attaches the others itself: ${parent.repos.slice(1).map(repoSlug).join(', ')}.`,
@@ -466,7 +469,7 @@ async function askRoot(
   $.ui.toast('Asked the first session to create the next part.')
   return [
     `Asked the first session of this chain (${SESSION_URL}${rootId}) to create the next part under it.`,
-    'It appears in a moment. If it has not after a few minutes, /follow-up here creates it under this session instead.',
+    'It appears in a moment. If it has not after a few minutes, /follow-up here creates it under this session instead: one level deeper, to move by hand (right-click → Nest in) or to leave there.',
   ].join('\n')
 }
 
@@ -475,7 +478,8 @@ async function giveUp($: E, requestId: string): Promise<void> {
   if (p.kind !== 'waiting' || p.requestId !== requestId) return
   await setPhase($, {
     kind: 'error',
-    message: 'The first session did not answer. Use “Create it under this session” or /follow-up here.',
+    message:
+      'The first session did not answer. Wake it (open it) and try again, or use “Create it under this session” or /follow-up here: the new part then sits one level deeper.',
   })
 }
 

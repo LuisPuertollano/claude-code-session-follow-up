@@ -3,6 +3,14 @@
 Every change that reaches `main` bumps `version` in `.claude-plugin/plugin.json`
 and gets a line here, so installs with auto-update pick it up.
 
+## 0.4.6
+
+- `/follow-up here` (and “Create it under this session”) nests the new part
+  under the current session, one level deeper than the others: a session always
+  goes under the one that creates it. Follow-up now says so before you choose it
+  (in the waiting and timeout messages) and after, with a note on how to move
+  the part with right-click → Nest in. No note with `nest previous`.
+
 ## 0.4.5
 
 - The first session refused every request with “The request did not come from
