@@ -47,6 +47,7 @@ import {
   refusedEffort,
   rootOf,
   deeperNote,
+  handledNote,
   secondCopy,
   textOf,
   thresholdNote,
@@ -206,6 +207,12 @@ async function checkGit(
       continue
     }
     reasons.push(...gitReasons(found, o.blockOnStash))
+    if (i === 0 && (found.branch === 'HEAD' || !found.branch) && found.onRemote) {
+      // Detached on a commit GitHub has: start from that branch, keep the session's own.
+      branch = parent.outcomeBranch ?? found.onRemote
+      sourceBranch = found.onRemote
+      notes.push(`${found.folder}: detached HEAD; the new session starts from “${found.onRemote}” and continues on “${branch}”.`)
+    }
     if (i === 0 && found.branch && found.branch !== 'HEAD') {
       branch = found.branch
       if (!found.upstream && found.onRemote) sourceBranch = found.onRemote
@@ -655,8 +662,10 @@ async function takeFromQueue($: E, base: Options, queued: readonly Queued[]): Pr
       rest.push(n)
     } else if ('request' in found) {
       await handleRequest($, base, found.request)
+      rest.push({ ...n, content: handledNote(`a request from ${found.request.requester.id} to create the next part`) })
     } else {
       await handleReply($, base, found.reply)
+      rest.push({ ...n, content: handledNote('the answer about the new part') })
     }
   }
   return rest
@@ -713,15 +722,17 @@ export const register: Register = (on, opts) => {
 
   // Requests and answers between the sessions of a chain, taken before the model sees them.
   on('session.receive', async ($, e, next) => {
+    // Handled here; the model gets a short note, not the raw message. The session is
+    // woken for the delivery anyway, and with nothing to read it reports a lost message.
     const req = decodeRequest(e.text)
     if (req) {
       await handleRequest($, base, req)
-      return { consumed: 'follow-up request handled' }
+      return next({ ...e, text: handledNote(`a request from ${req.requester.id} to create the next part`) })
     }
     const answer = decodeReply(e.text)
     if (answer) {
       await handleReply($, base, answer)
-      return { consumed: 'follow-up answer handled' }
+      return next({ ...e, text: handledNote('the answer about the new part') })
     }
     return next(e)
   })
@@ -732,7 +743,7 @@ export const register: Register = (on, opts) => {
     if (r.deny !== undefined || r.isError) return r
     const all = r.result.notifications
     const rest = await takeFromQueue($, base, all)
-    return rest.length === all.length ? r : { result: { ...r.result, notifications: rest } }
+    return rest.every((n, i) => n === all[i]) ? r : { result: { ...r.result, notifications: rest } }
   })
 
   on('session.attach', async ($, e, next) => {
