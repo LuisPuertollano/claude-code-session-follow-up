@@ -53,7 +53,7 @@ const GET_SESSION = {
     environment_id: 'env_0123456789',
     session_context: {
       sources: [{ git_repository: { url: REPO } }],
-      outcomes: [{ git_repository: { git_info: { repo: 'owner/project', branches: ['outcome-branch'] } } }],
+      outcomes: [{ git_repository: { git_info: { repo: 'owner/project', branches: ['current-branch'] } } }],
     },
     external_metadata: { current_branches: { '': 'current-branch' }, unpushed_work: false },
   },
@@ -119,6 +119,7 @@ const mount = (
     refuseEffort?: string
     wrapOthers?: boolean
     nothingToFork?: boolean
+    outcome?: string
     transcript?: unknown[]
   } = {},
 ) => {
@@ -133,6 +134,7 @@ const mount = (
 
   on('command.register', () => ({ value: { command: 'follow-up' } }))
   on('session.start', (_, e) => ({ cwd: e.cwd }))
+  on('session.receive', (_, e) => ({ text: e.text }))
   on('session.root', () => ({ value: o.root ?? '/home/user/project' }))
   on('session.surfaces', () => ({ value: ['desktop'] }))
   on('session.usage', () => ({
@@ -198,7 +200,14 @@ const mount = (
     if (e.tool === 'get_session') {
       if (o.local) return { deny: 'server not connected' }
       const sources = (o.repos ?? [REPO]).map(url => ({ git_repository: { url } }))
-      const context = { ...GET_SESSION.ccr.session_context, sources, ...(o.effort ? { effort_level: o.effort } : {}) }
+      const own = o.git?.branch && o.git.branch !== 'HEAD' ? o.git.branch : 'current-branch'
+      const outcomes = [{ git_repository: { git_info: { repo: 'owner/project', branches: [o.outcome ?? own] } } }]
+      const context = {
+        ...GET_SESSION.ccr.session_context,
+        sources,
+        outcomes,
+        ...(o.effort ? { effort_level: o.effort } : {}),
+      }
       return { value: text({ ccr: { ...GET_SESSION.ccr, session_context: context } }) }
     }
     if (e.tool === 'list_sessions') return { value: text({ ccr: { data: (o.children ?? []).map(title => ({ title })) } }) }
@@ -775,12 +784,14 @@ test('the first session creates the next part for its chain, renames itself and 
     v: 1 as const,
     requestId: 'r9',
     rootId: ROOT_ID,
-    requester: { ...(readSession(requester) as CurrentSession), branch: 'feature', sourceBranch: 'main' },
+    requester: { ...(readSession(requester) as CurrentSession), branch: 'feature', outcomeBranch: 'feature', sourceBranch: 'main' },
     handoff: '## Goal\nKeep going.',
     start: 'wait' as const,
   }
   const got = await $.session.receive({ origin: { kind: 'peer-send-message' }, text: encodeRequest(req) } as never)
-  expect('consumed' in got && got.consumed).toContain('follow-up request')
+  expect('consumed' in got).toBe(false)
+  expect(got.text).toContain('[follow-up]')
+  expect(got.text).toContain('already handled')
 
   const create = m.calls.find(c => c.tool === 'create_session')?.args ?? {}
   expect(create.title).toBe('Mod · part 3')
@@ -831,7 +842,7 @@ test('the session that asked shows the answer and renames itself', async ($, on)
     rootTitle: 'Mod · part 1',
   }
   const got = await $.session.receive({ origin: { kind: 'peer-send-message' }, text: encodeReply(ROOT_ID, ok) } as never)
-  expect('consumed' in got && got.consumed).toContain('follow-up answer')
+  expect(got.text).toContain('already handled')
   expect(m.calls.find(c => c.tool === 'set_session_title')?.args).toEqual({
     session_id: REQ_ID,
     title: 'Mod · part 2 → part 3',
@@ -853,7 +864,6 @@ test('without an answer, it offers to create the session here', async ($, on) =>
 
 test('other messages pass through untouched', async ($, on) => {
   mount(on)
-  on('session.receive', (_, e) => ({ text: e.text }))
   await start($)
   const got = await $.session.receive({ origin: { kind: 'peer-send-message' }, text: 'just a note' } as never)
   expect('consumed' in got).toBe(false)
@@ -1147,7 +1157,8 @@ test('a first session that was asleep takes the request from the notification qu
   await start($)
   const r = await $.tool.call({ tool: 'ReadNotifications' } as never)
   const left = (r.result as { notifications: { origin: string }[] }).notifications
-  expect(left.map(n => n.origin)).toEqual(['github_webhook'])
+  expect(left.map(n => n.origin)).toEqual(['mcp_send_message', 'github_webhook'])
+  expect((left[0] as unknown as { content: string }).content).toContain('already handled')
   const create = m.calls.find(c => c.tool === 'create_session')?.args ?? {}
   expect(create.title).toBe('Mod · part 3')
   expect(String(create.prompt)).toContain('<angle>')
@@ -1253,4 +1264,30 @@ test('transcriptText keeps the newest messages that fit', () => {
   expect(cut).toContain('[earlier messages left out]')
   expect(cut).toContain('ASSISTANT: newest')
   expect(cut).not.toContain('USER:')
+})
+
+test('a checkout on the branch it was cloned from: the new part continues on the session branch', async ($, on) => {
+  // Test aleatorio, 30-11-2026: part 2 was on ccr-… (its source), its work goes to claude/hopeful.
+  const m = mount(on, {
+    git: { branch: 'ccr-b7287e28-jsc0zz', upstream: 'origin/ccr-b7287e28-jsc0zz' },
+    outcome: 'claude/hopeful-lamport-buda1m',
+  })
+  await start($)
+  await command($, '')
+  const create = m.calls.find(c => c.tool === 'create_session')?.args ?? {}
+  expect(create.source_revision).toBe('ccr-b7287e28-jsc0zz')
+  expect(create.outcome_branch).toBe('claude/hopeful-lamport-buda1m')
+})
+
+test('a detached HEAD on a commit GitHub has does not block', async ($, on) => {
+  const m = mount(on, {
+    git: { branch: 'HEAD', upstream: null, contains: 'origin/main' },
+    outcome: 'claude/hopeful-lamport-buda1m',
+  })
+  await start($)
+  const r = await command($, '')
+  expect(r.text).toContain('New session created')
+  const create = m.calls.find(c => c.tool === 'create_session')?.args ?? {}
+  expect(create.source_revision).toBe('main')
+  expect(create.outcome_branch).toBe('claude/hopeful-lamport-buda1m')
 })

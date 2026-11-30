@@ -202,6 +202,11 @@ export type CurrentSession = {
   effort?: string
   /** The session's model, as the server records it. */
   model?: string
+  /**
+   * The branch the server pushes this session's work to (its outcome branch). The
+   * local checkout can be on another one: the branch it was cloned from.
+   */
+  outcomeBranch?: string
 }
 
 /** Effort levels create_session accepts. */
@@ -275,6 +280,7 @@ export const readSession = (json: unknown): CurrentSession | undefined => {
     tags: Array.isArray(s.tags) ? s.tags.filter((t): t is string => typeof t === 'string') : [],
     parentId: typeof s.parent_session_id === 'string' ? s.parent_session_id : undefined,
     ...(typeof context.model === 'string' && context.model ? { model: context.model } : {}),
+    ...(outcome ? { outcomeBranch: outcome } : {}),
     effort: (SESSION_EFFORTS as readonly unknown[]).includes(context.effort_level)
       ? (context.effort_level as string)
       : undefined,
@@ -346,7 +352,11 @@ export const gitReasons = (g: GitState, blockOnStash: boolean): string[] => {
   if (modified > 0) reasons.push(`${g.folder}: ${modified} file(s) with uncommitted changes.`)
   if (untracked > 0) reasons.push(`${g.folder}: ${untracked} new file(s) not added to git.`)
   if (g.branch === 'HEAD' || g.branch === '') {
-    reasons.push(`${g.folder}: detached HEAD; the new session would not know which branch to continue on.`)
+    // A clone checked out at a commit GitHub already has loses nothing: the new session
+    // starts from that branch and continues on the session's outcome branch.
+    if (!g.onRemote) {
+      reasons.push(`${g.folder}: detached HEAD on a commit that is on no branch on GitHub; the new session would not see it.`)
+    }
   } else if (!g.upstream) {
     if (!g.onRemote) reasons.push(`${g.folder}: branch “${g.branch}” is not pushed (it tracks no remote branch).`)
   } else if (g.ahead > 0) {
@@ -557,7 +567,8 @@ export const createArgs = (d: ChildData, title: string): Record<string, unknown>
     args.source_url = repo
     if (d.parent.branch) {
       args.source_revision = d.parent.sourceBranch ?? d.parent.branch
-      args.outcome_branch = d.parent.branch
+      // Where this session's work goes, not the branch its checkout was cloned from.
+      args.outcome_branch = d.parent.outcomeBranch ?? d.parent.branch
     }
   }
   return args
@@ -593,6 +604,13 @@ export const deeperNote = (parentId: string, targetId: string | undefined): stri
   targetId && targetId !== parentId
     ? `It is nested under this session, not under ${SESSION_URL}${targetId} like the other parts: a session always goes under the one that creates it. To move it, right-click it in the session list → Nest in → that session.`
     : undefined
+
+/**
+ * What the model reads in place of a follow-up message the mod has already handled:
+ * the session is still woken for it, and an empty queue alone reads as a lost message.
+ */
+export const handledNote = (what: string): string =>
+  `[follow-up] A message between the sessions of this chain arrived and the follow-up mod has already handled it (${what}). Nothing for you to do: do not ask for it again or mention it unless the user asks.`
 
 export const thresholdNote = (p: number): string =>
   `[follow-up] This session's context is at ${p} %. At the end of your next reply, tell the user so in one line, in their language, and remind them that /follow-up continues in a new session without compacting this one. Do not start the follow-up yourself.`

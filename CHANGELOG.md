@@ -3,6 +3,20 @@
 Every change that reaches `main` bumps `version` in `.claude-plugin/plugin.json`
 and gets a line here, so installs with auto-update pick it up.
 
+## 0.4.8
+
+- The new part continued on the branch the previous session's checkout was
+  cloned from, not on the session's own branch: a part created from a session
+  on `ccr-…` (its source) got `ccr-…` as its outcome branch and started with a
+  detached HEAD. The new part's outcome branch is now the server's outcome
+  branch of the previous session.
+- A detached HEAD on a commit GitHub already has no longer blocks: the new
+  session starts from that branch and continues on the session's branch. A
+  detached HEAD on a commit GitHub does not have still blocks.
+- A session woken for a follow-up message that the mod had already taken read
+  an empty queue and said a message was lost. The model now reads a short note
+  that the mod handled it, in place of the raw message.
+
 ## 0.4.7
 
 - `/follow-up` failed with “Could not write the handoff (nothing-to-fork)”
