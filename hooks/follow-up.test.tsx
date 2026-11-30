@@ -78,7 +78,8 @@ const gitAnswer = (argv: readonly string[], g: Git) => {
   if (a.startsWith('fetch')) return ok('')
   if (a.startsWith('merge-base --is-ancestor')) return g.ancestor === 'yes' ? ok('') : { exitCode: 1, stdout: '', stderr: '', isStdoutTruncated: false, isStderrTruncated: false }
   if (a.startsWith('ls-remote')) {
-    return g.lsRemote === 'missing'
+    const gone = g.lsRemote === 'missing' || (g.lsRemote?.startsWith('missing:') && a.endsWith(` ${g.lsRemote.slice(8)}`))
+    return gone
       ? { exitCode: 2, stdout: '', stderr: '', isStdoutTruncated: false, isStderrTruncated: false }
       : ok('0123abcd\trefs/heads/x\n')
   }
@@ -856,6 +857,43 @@ test('a cloud branch with commits main does not hold blocks', async ($, on) => {
   })
   await start($)
   expect((await command($, '')).text).toContain('is not pushed')
+  expect(m.calls.some(c => c.tool === 'create_session')).toBe(false)
+})
+
+// ── 0.4.1: a local origin/<branch> ref GitHub does not have ─────────────────
+
+test('a stale local ref to a branch not on GitHub does not block when main holds HEAD', async ($, on) => {
+  const m = mount(on, {
+    git: {
+      branch: 'claude/x',
+      upstream: null,
+      contains: 'origin/claude/x\n',
+      lsRemote: 'missing:claude/x',
+      symref: SYMREF,
+      head: 'abc1234def',
+    },
+  })
+  await start($)
+  expect((await command($, '')).text).toContain('New session created')
+  const create = m.calls.find(c => c.tool === 'create_session')?.args ?? {}
+  expect(create.source_revision).toBe('main')
+  expect(create.outcome_branch).toBe('claude/x')
+})
+
+test('a stale local ref still blocks when main does not hold HEAD', async ($, on) => {
+  const m = mount(on, {
+    git: {
+      branch: 'claude/x',
+      upstream: null,
+      contains: 'origin/claude/x\n',
+      lsRemote: 'missing:claude/x',
+      symref: SYMREF,
+      head: 'mine000',
+      ancestor: 'no',
+    },
+  })
+  await start($)
+  expect((await command($, '')).text).toContain('is not on GitHub')
   expect(m.calls.some(c => c.tool === 'create_session')).toBe(false)
 })
 

@@ -3,6 +3,13 @@
 Every change that reaches `main` bumps `version` in `.claude-plugin/plugin.json`
 and gets a line here, so installs with auto-update pick it up.
 
+## 0.4.1
+
+- A cloud clone can keep a local `origin/<branch>` ref for the session branch
+  before GitHub has it. Follow-up trusted that ref, found the branch missing on
+  GitHub and blocked with “1 unpushed item” although nothing was unpushed. It
+  now asks GitHub's default branch in that case and goes on when it holds HEAD.
+
 ## 0.4.0
 
 - Variant B, `nest_under: group`: you make an empty session as the group and

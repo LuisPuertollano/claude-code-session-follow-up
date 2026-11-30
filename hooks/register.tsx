@@ -199,8 +199,19 @@ async function checkGit(
       branch = found.branch
       if (!found.upstream && found.onRemote) sourceBranch = found.onRemote
       // The new session clones this from GitHub: make sure it is really there.
-      const clone = sourceBranch ?? branch
-      const there = await git($, found.folder, ['ls-remote', '--exit-code', '--heads', 'origin', clone])
+      let clone = sourceBranch ?? branch
+      let there = await git($, found.folder, ['ls-remote', '--exit-code', '--heads', 'origin', clone])
+      if (there.exitCode === 2 && !found.upstream) {
+        // A local origin/<branch> ref can name a branch GitHub does not have (a cloud
+        // clone makes one for the session branch before it is ever pushed). Ask
+        // GitHub's default branch instead: if it holds HEAD, nothing is lost.
+        const held = await remoteHolder($, found.folder)
+        if (held) {
+          sourceBranch = held
+          clone = held
+          there = await git($, found.folder, ['ls-remote', '--exit-code', '--heads', 'origin', clone])
+        }
+      }
       if (there.exitCode === 2) {
         reasons.push(`${found.folder}: branch “${clone}” is not on GitHub, so the new session could not start from it.`)
       }
