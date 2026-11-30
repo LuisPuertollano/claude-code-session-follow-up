@@ -3,6 +3,14 @@
 Every change that reaches `main` bumps `version` in `.claude-plugin/plugin.json`
 and gets a line here, so installs with auto-update pick it up.
 
+## 0.4.4
+
+- A first session (or group) that was asleep when a later part asked it to
+  create the next one never saw the request: it waited in the notification
+  queue, and the model read it with `ReadNotifications` instead of the mod. The
+  mod now takes follow-up requests and answers out of that queue too (peer
+  messages only, unescaped), and leaves every other notification to the model.
+
 ## 0.4.3
 
 - The new session gets the effort level of the previous one. If the server

@@ -645,6 +645,27 @@ export const decodeRequest = (text: string): FollowUpRequest | undefined => {
     : undefined
 }
 
+/** Undoes the markup escaping a queued notification adds (`<` as `&lt;`), so its body decodes. */
+export const unescapeMarkup = (text: string): string =>
+  text.replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/&amp;/g, '&')
+
+/**
+ * A follow-up message in a queued notification: a session that was asleep when
+ * it arrived gets it from the queue (ReadNotifications), escaped, instead of as
+ * a delivery `session.receive` sees.
+ */
+export const decodeQueued = (
+  content: string,
+): { request: FollowUpRequest } | { reply: FollowUpReply } | undefined => {
+  for (const text of [content, unescapeMarkup(content)]) {
+    const request = decodeRequest(text)
+    if (request) return { request }
+    const reply = decodeReply(text)
+    if (reply) return { reply }
+  }
+  return undefined
+}
+
 export const decodeReply = (text: string): FollowUpReply | undefined => {
   const r = obj(unwrap(REP, text))
   if (r.v !== 1 || typeof r.requestId !== 'string') return undefined

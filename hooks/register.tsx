@@ -19,6 +19,7 @@ import {
   backgroundId,
   baseOptions,
   continuedTitle,
+  decodeQueued,
   decodeReply,
   decodeRequest,
   encodeReply,
@@ -609,6 +610,28 @@ async function warnThreshold($: E, p: number): Promise<void> {
 
 // ── The hooks ───────────────────────────────────────────────────────────────
 
+type Queued = { notification_id: string; origin: string; queued_at: string; content: string; arrived_at?: string }
+
+/**
+ * Handles the follow-up messages among queued notifications and returns the rest.
+ * Only the server's own send_message origin counts; handleRequest checks the
+ * requester with the server as well.
+ */
+async function takeFromQueue($: E, base: Options, queued: readonly Queued[]): Promise<Queued[]> {
+  const rest: Queued[] = []
+  for (const n of queued) {
+    const found = n.origin === 'mcp_send_message' ? decodeQueued(n.content) : undefined
+    if (!found) {
+      rest.push(n)
+    } else if ('request' in found) {
+      await handleRequest($, base, found.request)
+    } else {
+      await handleReply($, base, found.reply)
+    }
+  }
+  return rest
+}
+
 /** create_session; once more without the effort level when the server refuses that field alone. */
 async function createSession($: E, args: Record<string, unknown>) {
   const created = await $.mcp.call(SERVER, 'create_session', args)
@@ -671,6 +694,15 @@ export const register: Register = (on, opts) => {
       return { consumed: 'follow-up answer handled' }
     }
     return next(e)
+  })
+
+  // A session asleep when a request or answer arrives reads it from the queue later.
+  on('tool.call', { tool: 'ReadNotifications' }, async ($, e, next) => {
+    const r = await next(e)
+    if (r.deny !== undefined || r.isError) return r
+    const all = r.result.notifications
+    const rest = await takeFromQueue($, base, all)
+    return rest.length === all.length ? r : { result: { ...r.result, notifications: rest } }
   })
 
   on('session.attach', async ($, e, next) => {
