@@ -14,7 +14,14 @@ export const MODES: readonly Mode[] = ['manual', 'warn', 'intercept']
 export const THRESHOLDS: readonly number[] = [50, 60, 70, 75, 80, 85, 90]
 export const EFFORTS: readonly Effort[] = ['session', 'low', 'medium', 'high']
 export const STARTS: readonly Start[] = ['wait', 'continue']
-export const NESTS: readonly Nest[] = ['first', 'previous']
+export const NESTS: readonly Nest[] = ['first', 'group', 'previous']
+export const PART_WORD_CHOICES: readonly string[] = ['part', 'parte', 'partie', 'Teil', 'deel']
+
+export const NEST_DESCRIPTION: Record<Nest, string> = {
+  first: 'the first session of the chain',
+  group: 'the session this one is nested in (a group you made)',
+  previous: 'the previous session',
+}
 
 export const MODE_DESCRIPTION: Record<Mode, string> = {
   manual: 'only the button and /follow-up',
@@ -41,6 +48,8 @@ export const baseOptions = (o: Record<string, unknown> = {}): Options => ({
   newSessionStart: oneOf(STARTS, o.new_session_start, 'wait'),
   blockOnStash: onOff(o.block_on_stash, true),
   nestUnder: oneOf(NESTS, o.nest_under, 'first'),
+  partWord: oneOf(PART_WORD_CHOICES, o.part_word, 'part'),
+  shortTitles: onOff(o.short_titles, false),
   claudeCommand: typeof o.claude_command === 'string' && o.claude_command.trim() ? o.claude_command.trim() : 'claude',
 })
 
@@ -56,6 +65,8 @@ export const merge = (base: Options, set: unknown): Options => {
     newSessionStart: oneOf(STARTS, s.newSessionStart, base.newSessionStart),
     blockOnStash: onOff(s.blockOnStash, base.blockOnStash),
     nestUnder: oneOf(NESTS, s.nestUnder, base.nestUnder),
+    partWord: oneOf(PART_WORD_CHOICES, s.partWord, base.partWord),
+    shortTitles: onOff(s.shortTitles, base.shortTitles),
     claudeCommand: base.claudeCommand,
   }
 }
@@ -82,7 +93,9 @@ export const HELP = [
   '/follow-up effort session|low|medium|high',
   '/follow-up start wait|continue  what the new session does first',
   '/follow-up stash on|off         block on a pending git stash',
-  '/follow-up nest first|previous  put new sessions under the first session or the previous one',
+  '/follow-up nest first|group|previous  where new sessions go (see the README)',
+  `/follow-up word ${PART_WORD_CHOICES.join('|')}  the word in the titles`,
+  '/follow-up short on|off         titles “part 2” instead of “My task · part 2”',
   '/follow-up reset                back to the plugin configuration',
 ].join('\n')
 
@@ -119,6 +132,14 @@ export const parseCommand = (args: string): Command => {
       return EFFORTS.includes(value as Effort)
         ? { kind: 'set', change: { handoffEffort: value as Effort } }
         : bad('effort')
+    case 'word': {
+      const w = PART_WORD_CHOICES.find(x => x.toLowerCase() === value)
+      return w ? { kind: 'set', change: { partWord: w } } : bad('word')
+    }
+    case 'short': {
+      const b = value === 'on' ? true : value === 'off' ? false : undefined
+      return b === undefined ? bad('short') : { kind: 'set', change: { shortTitles: b } }
+    }
     case 'nest':
       return NESTS.includes(value as Nest) ? { kind: 'set', change: { nestUnder: value as Nest } } : bad('nest')
     case 'start':
@@ -138,7 +159,8 @@ export const describeOptions = (o: Options): string =>
     `handoff effort: ${o.handoffEffort}`,
     `new session start: ${o.newSessionStart}`,
     `block on git stash: ${o.blockOnStash ? 'on' : 'off'}`,
-    `new sessions go under: ${o.nestUnder === 'first' ? 'the first session' : 'the previous session'}`,
+    `new sessions go under: ${NEST_DESCRIPTION[o.nestUnder]}`,
+    `titles: ${o.shortTitles ? `${o.partWord} N` : `<task> · ${o.partWord} N`}`,
   ].join('\n')
 
 export const describePhase = (p: Phase): string => {
@@ -172,6 +194,8 @@ export type CurrentSession = {
   branch?: string
   unpushed: boolean
   tags: string[]
+  /** The session this one is nested in, as the server records it. */
+  parentId?: string
   /** Remote branch the new session clones when `branch` itself is not on the remote yet. */
   sourceBranch?: string
 }
@@ -230,6 +254,7 @@ export const readSession = (json: unknown): CurrentSession | undefined => {
     branch: current ?? outcome,
     unpushed: meta.unpushed_work === true,
     tags: Array.isArray(s.tags) ? s.tags.filter((t): t is string => typeof t === 'string') : [],
+    parentId: typeof s.parent_session_id === 'string' ? s.parent_session_id : undefined,
   }
 }
 
@@ -313,11 +338,15 @@ export const repoFolder = (url: string): string =>
 // Suffixes this mod (or its Spanish predecessor, relevo) wrote, in any of these words.
 const PART_WORDS = 'part|parte|partie|teil|deel'
 const RE_CONTINUED = /\s*→.*$/u
+/** A short title that is only “part N”. */
+const RE_ONLY_PART_N = new RegExp(`^(?:${PART_WORDS})\\s+(\\d+)$`, 'iu')
+const RE_ONLY_PART = new RegExp(`^(?:${PART_WORDS})\\s+\\d+$`, 'iu')
 const RE_PART = new RegExp(`\\s*·\\s*(?:${PART_WORDS})\\s+(\\d+)\\s*$`, 'iu')
 
 /** The part number a title ends with, or undefined. */
 export const partOf = (title: string): number | undefined => {
-  const m = title.replace(RE_CONTINUED, '').trim().match(RE_PART)
+  const clean = title.replace(RE_CONTINUED, '').trim()
+  const m = clean.match(RE_PART) ?? clean.match(RE_ONLY_PART_N)
   return m ? Number(m[1]) : undefined
 }
 
@@ -328,17 +357,19 @@ export const partOf = (title: string): number | undefined => {
 export const titles = (
   current: string,
   taken: readonly number[] = [],
+  word = 'part',
+  short = false,
 ): { parent: string; child: string; part: number } => {
-  const noArrow = current.replace(RE_CONTINUED, '').trim() || 'Session'
+  const noArrow = current.replace(RE_CONTINUED, '').trim()
   const n = partOf(noArrow) ?? 1
-  const base = noArrow.replace(RE_PART, '').trim() || 'Session'
+  const base = noArrow.replace(RE_PART, '').replace(RE_ONLY_PART, '').trim() || 'Session'
   const next = Math.max(n + 1, ...taken.map(t => t + 1))
   const fit = (t: string, tail: string) =>
     t.length + tail.length <= TITLE_MAX ? t + tail : t.slice(0, TITLE_MAX - tail.length - 1) + '…' + tail
 
   return {
-    parent: fit(base, ` · part ${n} → continued in part ${next}`),
-    child: fit(base, ` · part ${next}`),
+    parent: fit(base, ` · ${word} ${n} → ${word} ${next}`),
+    child: short ? `${word} ${next}` : fit(base, ` · ${word} ${next}`),
     part: next,
   }
 }
@@ -525,13 +556,14 @@ export const optionsMenu = (o: Options): string =>
     'Back to the plugin configuration: /follow-up reset',
   ].join('\n')
 
-/** “X · part N → continued in part K”: the title of a session whose follow-up is part K. */
-export const continuedTitle = (current: string, next: number): string => {
+/** “X · part N → part K”: the title of a session whose follow-up is part K. */
+export const continuedTitle = (current: string, next: number, word = 'part', short = false): string => {
   const noArrow = current.replace(RE_CONTINUED, '').trim() || 'Session'
   const n = partOf(noArrow) ?? 1
-  const base = noArrow.replace(RE_PART, '').trim() || 'Session'
-  const tail = ` · part ${n} → continued in part ${next}`
-  return base.length + tail.length <= TITLE_MAX ? base + tail : base.slice(0, TITLE_MAX - tail.length - 1) + '…' + tail
+  const base = noArrow.replace(RE_PART, '').replace(RE_ONLY_PART, '').trim()
+  const tail = ` → ${word} ${next}`
+  const head = short || !base ? `${word} ${n}` : `${base} · ${word} ${n}`
+  return head.length + tail.length <= TITLE_MAX ? head + tail : head.slice(0, TITLE_MAX - tail.length - 1) + '…' + tail
 }
 
 // ── Asking the first session to create the next part ───────────────────────

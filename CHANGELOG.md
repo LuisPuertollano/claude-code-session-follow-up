@@ -3,6 +3,19 @@
 Every change that reaches `main` bumps `version` in `.claude-plugin/plugin.json`
 and gets a line here, so installs with auto-update pick it up.
 
+## 0.4.0
+
+- Variant B, `nest_under: group`: you make an empty session as the group and
+  nest your working session in it once (right click → Nest in); every
+  follow-up then asks the session it is nested in (the parent the server
+  reports) to create the next part inside it. Not nested yet, it creates the
+  new session here and says how to group.
+- `part_word` (`part`, `parte`, `partie`, `Teil`, `deel`) and `short_titles`
+  (“parte 2” instead of “My task · parte 2”), with pickers in the panel and
+  `/follow-up word …` and `/follow-up short on|off`.
+- Titles of the previous session are now “… · part 1 → part 2”, in the chosen
+  word, instead of “… → continued in part 2”.
+
 ## 0.3.1
 
 - Fix: a fresh cloud session was still blocked (“branch … is not pushed”). Its

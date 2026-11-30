@@ -193,17 +193,17 @@ const command = ($: Engine, args: string) => $.command.run({ command: 'follow-up
 
 test('titles count parts and the previous one says where work continues', () => {
   expect(titles('Follow-up mod')).toEqual({
-    parent: 'Follow-up mod · part 1 → continued in part 2',
+    parent: 'Follow-up mod · part 1 → part 2',
     child: 'Follow-up mod · part 2',
     part: 2,
   })
   expect(titles('Follow-up mod · part 2')).toEqual({
-    parent: 'Follow-up mod · part 2 → continued in part 3',
+    parent: 'Follow-up mod · part 2 → part 3',
     child: 'Follow-up mod · part 3',
     part: 3,
   })
   // A session followed up twice does not pile up arrows.
-  expect(titles('Follow-up mod · part 1 → continued in part 2').child).toBe('Follow-up mod · part 2')
+  expect(titles('Follow-up mod · part 1 → part 2').child).toBe('Follow-up mod · part 2')
   expect(titles('x'.repeat(600)).child.length).toBeLessThanOrEqual(500)
 })
 
@@ -306,7 +306,7 @@ test('with everything pushed: handoff, new session and the previous one renamed'
   expect(create.title).toBe('Follow-up mod · part 2')
   expect(create.source_revision).toBe('current-branch')
   expect(String(create.prompt)).toContain('Try the follow-up.')
-  expect(m.calls[3]?.args).toEqual({ session_id: PARENT_ID, title: 'Follow-up mod · part 1 → continued in part 2' })
+  expect(m.calls[3]?.args).toEqual({ session_id: PARENT_ID, title: 'Follow-up mod · part 1 → part 2' })
 })
 
 test('with uncommitted changes nothing is created', async ($, on) => {
@@ -515,9 +515,9 @@ test('without the session server, the new session starts in the background, same
   expect(m.calls.map(c => c.tool)).toEqual(['get_session'])
   expect(m.spawned).toHaveLength(1)
   expect(m.spawned[0]?.slice(0, 4)).toEqual(['claude', '--bg', '--name', 'project · part 2'])
-  expect(m.renamed).toEqual(['project · part 1 → continued in part 2'])
+  expect(m.renamed).toEqual(['project · part 1 → part 2'])
   expect(m.store.get('local-titles')).toEqual({
-    'parent-0000': 'project · part 1 → continued in part 2',
+    'parent-0000': 'project · part 1 → part 2',
     [BG_ID]: 'project · part 2',
   })
 })
@@ -534,12 +534,12 @@ test('titles written by relevo or in other words are understood, and taken parts
   expect(partOf('Mod · parte 2')).toBe(2)
   expect(partOf('Mod · Teil 3 → weiter in Teil 4')).toBe(3)
   expect(titles('Mod · parte 1 → continúa en parte 2')).toEqual({
-    parent: 'Mod · part 1 → continued in part 2',
+    parent: 'Mod · part 1 → part 2',
     child: 'Mod · part 2',
     part: 2,
   })
   expect(titles('Mod · parte 1 → continúa en parte 2', [2])).toEqual({
-    parent: 'Mod · part 1 → continued in part 3',
+    parent: 'Mod · part 1 → part 3',
     child: 'Mod · part 3',
     part: 3,
   })
@@ -587,7 +587,7 @@ test('a second follow-up from the same session takes the next free part', async 
   await start($)
   await command($, '')
   expect(m.calls.find(c => c.tool === 'create_session')?.args.title).toBe('Follow-up mod · part 3')
-  expect(m.calls.find(c => c.tool === 'set_session_title')?.args.title).toBe('Follow-up mod · part 1 → continued in part 3')
+  expect(m.calls.find(c => c.tool === 'set_session_title')?.args.title).toBe('Follow-up mod · part 1 → part 3')
 })
 
 // ── 0.2.3: a fresh session branch with nothing of its own ───────────────────
@@ -685,7 +685,7 @@ test('the chain root comes from the tags, and requests and answers travel as tex
   expect(rootOf(s)).toBe(ROOT_ID)
   expect(rootOf({ ...s, tags: [`follow-up-of:x`, `follow-up-root:${ROOT_ID}`] })).toBe(ROOT_ID)
   expect(rootOf({ ...s, tags: [] })).toBeUndefined()
-  expect(continuedTitle('Mod · part 2', 4)).toBe('Mod · part 2 → continued in part 4')
+  expect(continuedTitle('Mod · part 2', 4)).toBe('Mod · part 2 → part 4')
 
   const req = { v: 1 as const, requestId: 'r1', rootId: ROOT_ID, requester: s, handoff: 'H', start: 'wait' as const }
   const sentText = `Message from another session:\n${encodeRequest(req)}`
@@ -730,7 +730,7 @@ test('/follow-up here skips the first session', async ($, on) => {
 test('the first session creates the next part for its chain, renames itself and answers', async ($, on) => {
   const requester = session(REQ_ID, 'Mod · part 2', [`follow-up-of:${ROOT_ID}`, `follow-up-root:${ROOT_ID}`])
   const m = mount(on, {
-    self: session(ROOT_ID, 'Mod · part 1 → continued in part 2'),
+    self: session(ROOT_ID, 'Mod · part 1 → part 2'),
     sessions: { [REQ_ID]: requester },
     children: ['Mod · part 2'],
   })
@@ -754,7 +754,7 @@ test('the first session creates the next part for its chain, renames itself and 
   expect(String(create.append_system_prompt)).toContain(REQ_ID)
   expect(m.calls.find(c => c.tool === 'set_session_title')?.args).toEqual({
     session_id: ROOT_ID,
-    title: 'Mod · part 1 → continued in part 3',
+    title: 'Mod · part 1 → part 3',
   })
   const answer = decodeReply(m.sent[0]?.message ?? '')
   expect(m.sent[0]?.to).toBe(REQ_ID)
@@ -798,7 +798,7 @@ test('the session that asked shows the answer and renames itself', async ($, on)
   expect('consumed' in got && got.consumed).toContain('follow-up answer')
   expect(m.calls.find(c => c.tool === 'set_session_title')?.args).toEqual({
     session_id: REQ_ID,
-    title: 'Mod · part 2 → continued in part 3',
+    title: 'Mod · part 2 → part 3',
   })
   expect((await command($, 'status')).text).toContain('new session created: Mod · part 3')
 })
@@ -857,4 +857,64 @@ test('a cloud branch with commits main does not hold blocks', async ($, on) => {
   await start($)
   expect((await command($, '')).text).toContain('is not pushed')
   expect(m.calls.some(c => c.tool === 'create_session')).toBe(false)
+})
+
+// ── 0.4.0: variant B (a group you made), word and short titles ──────────────
+
+test('titles take the chosen word, and short titles drop the task name', () => {
+  expect(titles('Mi tarea', [], 'parte')).toEqual({ parent: 'Mi tarea · parte 1 → parte 2', child: 'Mi tarea · parte 2', part: 2 })
+  expect(titles('Mi tarea', [2, 3], 'parte', true)).toEqual({ parent: 'Mi tarea · parte 1 → parte 4', child: 'parte 4', part: 4 })
+  expect(partOf('parte 3')).toBe(3)
+  expect(continuedTitle('parte 3', 4, 'parte', true)).toBe('parte 3 → parte 4')
+  expect(continuedTitle('Mi tarea · parte 3', 4, 'parte')).toBe('Mi tarea · parte 3 → parte 4')
+})
+
+test('get_session gives the session this one is nested in', () => {
+  const s = readSession({ ccr: { ...GET_SESSION.ccr, parent_session_id: 'session_01GROUPgroupGROUPgroupGR' } })
+  expect(s?.parentId).toBe('session_01GROUPgroupGROUPgroupGR')
+})
+
+const GROUP_ID = 'session_01GROUPgroupGROUPgroupGR'
+
+test('variant B: a part nested in a group asks the group to create the next one', async ($, on) => {
+  const m = mount(on, {
+    now: true,
+    self: { ccr: { ...GET_SESSION.ccr, id: REQ_ID, title: 'Mi tarea', parent_session_id: GROUP_ID } },
+  })
+  await start($)
+  await command($, 'nest group')
+  const r = await command($, '')
+  expect(r.text).toContain('Asked the first session')
+  expect(m.sent[0]?.to).toBe(GROUP_ID)
+  expect(m.calls.some(c => c.tool === 'create_session')).toBe(false)
+})
+
+test('variant B: not nested yet, it creates here and says how to group', async ($, on) => {
+  const m = mount(on)
+  await start($)
+  await command($, 'nest group')
+  const r = await command($, '')
+  expect(r.text).toContain('nest this one in it')
+  expect(m.calls.some(c => c.tool === 'create_session')).toBe(true)
+})
+
+test('variant B: the group accepts a session nested in it, and names the part with the chosen word', async ($, on) => {
+  const nested = { ccr: { ...GET_SESSION.ccr, id: REQ_ID, title: 'Mi tarea', tags: [], parent_session_id: GROUP_ID } }
+  const m = mount(on, { self: session(GROUP_ID, 'Mi tarea'), sessions: { [REQ_ID]: nested }, children: ['Mi tarea'] })
+  await start($)
+  await command($, 'word parte')
+  await command($, 'short on')
+  const req = {
+    v: 1 as const,
+    requestId: 'g1',
+    rootId: GROUP_ID,
+    requester: readSession(nested) as CurrentSession,
+    handoff: 'H',
+    start: 'wait' as const,
+  }
+  await $.session.receive({ origin: { kind: 'peer-send-message' }, text: encodeRequest(req) } as never)
+  const create = m.calls.find(c => c.tool === 'create_session')?.args ?? {}
+  expect(create.title).toBe('parte 2')
+  expect(create.tags).toEqual([`follow-up-of:${REQ_ID}`, `follow-up-root:${GROUP_ID}`])
+  expect(decodeReply(m.sent[0]?.message ?? '')?.ok).toBe(true)
 })
