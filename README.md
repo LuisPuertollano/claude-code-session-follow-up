@@ -318,12 +318,13 @@ this way stays on that computer: it does not reach cloud sessions.
 | What | Status |
 |---|---|
 | Types (`tsc`) and `claude plugin validate` | ✅ pass |
-| Tests with the simulated engine (`claude plugin test`): 58 cases | ✅ pass, also in CI |
+| Tests with the simulated engine (`claude plugin test`): 60 cases | ✅ pass, also in CI |
 | Real end-to-end follow-up from a cloud session | ✅ works (tested as `relevo`, the Spanish predecessor of this mod) |
 | The “New session” button blocks on a branch not on GitHub, in the desktop app | ✅ checked (0.2.2); 0.2.3 lets a fresh branch with nothing of its own through |
 | The “New session” button end to end in the desktop app, cloud session, 0.2.3 | ⚠️ “Chat session · part 2” was created and the previous one renamed, but the new session could not start: its branch was not on GitHub. Fixed in 0.2.4 and 0.3.1 |
 | The “New session” button end to end in the desktop app, cloud session, 0.3.1 | ✅ part 2 created, started and received the handoff; part 1 renamed “… → part 2”; the band links to part 2 (29-11-2026) |
 | A fresh branch not yet on GitHub, with nothing of its own (0.3.1) | ✅ the new session cloned the default branch at the same commit and keeps the branch as its outcome branch |
+| A stale local `origin/<branch>` ref to a branch not on GitHub, HEAD on `main` (0.4.1) | ⏳ blocked wrongly in the desktop app on 0.4.0 (30-11-2026); the fix is tested with the simulated engine only |
 | A branch with commits of its own that are not on the default branch | ⏳ not checked in a real session since 0.3.1 |
 | Same environment, repository, branch and tags; nested in the same sidebar section; previous session renamed; new session sums up and waits | ✅ checked with `get_session` |
 | Band and panel in the Claude desktop app on a cloud session | ✅ drawn, with the dropdowns (29-11-2026) |
