@@ -298,6 +298,12 @@ export const parseSymref = (out: string): { branch: string; sha: string } | unde
   return branch && sha ? { branch, sha } : undefined
 }
 
+/** Whether `git rev-parse A^{tree} B^{tree}` printed the same tree twice: the same content. */
+export const sameTrees = (out: string): boolean => {
+  const [a, b] = out.split('\n').map(l => l.trim())
+  return !!a && a === b
+}
+
 /** The remote branch to start from, out of `git branch -r --contains HEAD` lines: main or master first. */
 export const pickRemoteBranch = (lines: readonly string[]): string | undefined => {
   const names = lines

@@ -20,6 +20,7 @@ import {
   merge,
   parseCommand,
   parseSymref,
+  sameTrees,
   pickRemoteBranch,
   sameBranch,
   partOf,
@@ -53,7 +54,7 @@ const GET_SESSION = {
 const text = (x: unknown) => ({ content: [{ type: 'text' as const, text: JSON.stringify(x) }], isError: false })
 
 type Git = Partial<
-  Record<'status' | 'branch' | 'upstream' | 'ahead' | 'stash' | 'contains' | 'lsRemote' | 'symref' | 'head' | 'ancestor', string | null>
+  Record<'status' | 'branch' | 'upstream' | 'ahead' | 'stash' | 'contains' | 'lsRemote' | 'symref' | 'head' | 'ancestor' | 'sameTree', string | null>
 >
 
 const CLEAN: Git = { status: '', branch: 'current-branch', upstream: 'origin/current-branch', ahead: '0', stash: '' }
@@ -73,6 +74,7 @@ const gitAnswer = (argv: readonly string[], g: Git) => {
   if (a === 'stash list') return ok(g.stash)
   if (a.startsWith('branch -r --contains HEAD')) return ok(g.contains ?? '')
   if (a === 'ls-remote --symref origin HEAD') return ok(g.symref ?? '')
+  if (a === 'rev-parse HEAD^{tree} FETCH_HEAD^{tree}') return ok(g.sameTree === 'yes' ? 't1\nt1\n' : 't1\nt2\n')
   if (a === 'rev-parse HEAD') return ok(`${g.head ?? 'f00d'}\n`)
   if (a === 'rev-parse --is-shallow-repository') return ok('false\n')
   if (a.startsWith('fetch')) return ok('')
@@ -890,6 +892,52 @@ test('a stale local ref still blocks when main does not hold HEAD', async ($, on
       symref: SYMREF,
       head: 'mine000',
       ancestor: 'no',
+    },
+  })
+  await start($)
+  expect((await command($, '')).text).toContain('is not on GitHub')
+  expect(m.calls.some(c => c.tool === 'create_session')).toBe(false)
+})
+
+// ── 0.4.2: the branch was squash-merged and deleted on GitHub ──────────────
+
+test('the same tree printed twice means the same content', () => {
+  expect(sameTrees('abc\nabc\n')).toBe(true)
+  expect(sameTrees('abc\ndef\n')).toBe(false)
+  expect(sameTrees('')).toBe(false)
+})
+
+test('a tracked branch GitHub deleted after a squash merge goes on from main', async ($, on) => {
+  const m = mount(on, {
+    git: {
+      branch: 'claude/x',
+      upstream: 'origin/claude/x',
+      ahead: '0',
+      lsRemote: 'missing:claude/x',
+      symref: SYMREF,
+      head: 'mine000',
+      ancestor: 'no',
+      sameTree: 'yes',
+    },
+  })
+  await start($)
+  expect((await command($, '')).text).toContain('New session created')
+  const create = m.calls.find(c => c.tool === 'create_session')?.args ?? {}
+  expect(create.source_revision).toBe('main')
+  expect(create.outcome_branch).toBe('claude/x')
+})
+
+test('a deleted branch whose content main does not have still blocks', async ($, on) => {
+  const m = mount(on, {
+    git: {
+      branch: 'claude/x',
+      upstream: 'origin/claude/x',
+      ahead: '0',
+      lsRemote: 'missing:claude/x',
+      symref: SYMREF,
+      head: 'mine000',
+      ancestor: 'no',
+      sameTree: 'no',
     },
   })
   await start($)
