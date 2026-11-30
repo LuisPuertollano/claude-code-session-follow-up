@@ -1,0 +1,129 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>follow-up para Claude Code</title>
+<meta name="description" content="Sigue en una sesión nueva de Claude Code sin compactar la actual: un comando comprueba que todo está subido, escribe un traspaso y abre la parte siguiente.">
+<link rel="canonical" href="https://luispuertollano.github.io/claude-code-session-follow-up/es/">
+<link rel="alternate" hreflang="en" href="https://luispuertollano.github.io/claude-code-session-follow-up/">
+<link rel="alternate" hreflang="es" href="https://luispuertollano.github.io/claude-code-session-follow-up/es/">
+<meta property="og:type" content="website">
+<meta property="og:title" content="follow-up para Claude Code">
+<meta property="og:description" content="Sigue en una sesión nueva de Claude Code sin compactar la actual: un comando comprueba que todo está subido, escribe un traspaso y abre la parte siguiente.">
+<meta property="og:url" content="https://luispuertollano.github.io/claude-code-session-follow-up/es/">
+<meta property="og:image" content="https://luispuertollano.github.io/claude-code-session-follow-up/assets/es/social-preview.png">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="theme-color" content="#0d1424">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%230d1424'/%3E%3Cpath d='M18 20h18M18 32h12M30 44h16' stroke='%23f6b73c' stroke-width='6' stroke-linecap='round'/%3E%3C/svg%3E">
+<style>
+:root{--bg:#f6f7fb;--surface:#ffffff;--ink:#121a2e;--muted:#56627c;--line:#dfe4ee;--accent:#b7790f;--accent-ink:#ffffff;--accent-bg:#f6b73c;--teal:#0f8f7b;--code:#0d1424;--code-ink:#eef2fa;--shadow:0 1px 2px rgba(16,24,40,.06),0 8px 24px rgba(16,24,40,.06)}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#0a0f1c;--surface:#121a2e;--ink:#eef2fa;--muted:#9eabc6;--line:#24304d;--accent:#f6b73c;--accent-ink:#1a1204;--accent-bg:#f6b73c;--teal:#5fe0c8;--code:#0d1424;--code-ink:#eef2fa;--shadow:none}}
+:root[data-theme="dark"]{--bg:#0a0f1c;--surface:#121a2e;--ink:#eef2fa;--muted:#9eabc6;--line:#24304d;--accent:#f6b73c;--accent-ink:#1a1204;--accent-bg:#f6b73c;--teal:#5fe0c8;--code:#0d1424;--code-ink:#eef2fa;--shadow:none}
+*{box-sizing:border-box}html{-webkit-text-size-adjust:100%}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.6 Inter,"Segoe UI",system-ui,-apple-system,Helvetica,Arial,sans-serif}
+a{color:var(--accent)}a:hover{text-decoration-thickness:2px}
+.wrap{max-width:1080px;margin:0 auto;padding:0 16px}
+header.top{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:18px 0}
+.brand{font-weight:800;font-size:18px;letter-spacing:-.3px;color:var(--ink);text-decoration:none}
+.brand span{color:var(--accent)}
+nav.top a{color:var(--muted);text-decoration:none;font-size:15px;margin-left:18px}nav.top a:hover{color:var(--ink)}
+.hero{padding:40px 0 24px}
+.eyebrow{display:inline-block;font-size:13px;font-weight:600;letter-spacing:.06em;text-transform:uppercase;color:var(--teal)}
+h1{font-size:clamp(36px,7vw,64px);line-height:1.05;letter-spacing:-1.5px;margin:10px 0 18px}
+h1 em{font-style:normal;color:var(--accent)}
+.lead{font-size:clamp(17px,2.2vw,20px);color:var(--muted);max-width:720px;margin:0 0 26px}
+.lead b{color:var(--ink)}
+.ctas{display:flex;flex-wrap:wrap;gap:12px;align-items:center}
+.btn{display:inline-flex;align-items:center;gap:8px;padding:11px 18px;border-radius:10px;font-weight:600;text-decoration:none;border:1px solid var(--line);color:var(--ink);background:var(--surface)}
+.btn.primary{background:var(--accent-bg);color:#1a1204;border-color:transparent}
+.cmd{font-family:"JetBrains Mono",SFMono-Regular,Menlo,Consolas,monospace;font-size:15px;padding:10px 14px;border-radius:10px;background:var(--code);color:#f6b73c;border:1px solid #2c3b60}
+.banner{margin:34px 0 0;border-radius:18px;overflow:hidden;box-shadow:var(--shadow)}
+.banner img,.figure img{display:block;width:100%;height:auto}
+section{padding:46px 0 10px}
+h2{font-size:clamp(24px,3.6vw,32px);letter-spacing:-.5px;margin:0 0 10px}
+.sub{color:var(--muted);margin:0 0 22px;max-width:720px}
+.cards{display:grid;grid-template-columns:repeat(3,1fr);gap:16px}
+.card{min-width:0;background:var(--surface);border:1px solid var(--line);border-radius:14px;padding:20px;box-shadow:var(--shadow)}
+.card h3{margin:0 0 6px;font-size:18px}.card p{margin:0;color:var(--muted)}
+.card .tag{font-size:13px;color:var(--teal);font-weight:600;margin:0 0 10px}
+.figure{border-radius:18px;overflow:hidden;box-shadow:var(--shadow)}
+pre{position:relative;margin:14px 0 0;background:var(--code);color:var(--code-ink);border-radius:10px;padding:14px 14px;overflow-x:auto;font:13.5px/1.55 "JetBrains Mono",SFMono-Regular,Menlo,Consolas,monospace;white-space:pre}
+pre button{position:absolute;top:8px;right:8px;font:600 12px/1 Inter,system-ui,sans-serif;padding:6px 9px;border-radius:7px;border:1px solid #2c3b60;background:#16203a;color:#eef2fa;cursor:pointer}
+code{font-family:"JetBrains Mono",SFMono-Regular,Menlo,Consolas,monospace;font-size:.92em}
+.card pre{padding-right:70px}
+table{width:100%;border-collapse:collapse;background:var(--surface);border:1px solid var(--line);border-radius:14px;overflow:hidden}
+td{padding:12px 16px;border-top:1px solid var(--line);vertical-align:top}tr:first-child td{border-top:0}
+td:first-child{white-space:nowrap;font-family:"JetBrains Mono",SFMono-Regular,Menlo,Consolas,monospace;font-size:14px;color:var(--accent)}
+.note{color:var(--muted);margin:16px 0 0}
+.links{display:flex;flex-wrap:wrap;gap:12px;margin:20px 0 0}
+footer{margin:56px 0 0;padding:26px 0 40px;border-top:1px solid var(--line);color:var(--muted);font-size:14px}
+@media (max-width:820px){.cards{grid-template-columns:1fr}nav.top a.hide-s{display:none}}
+@media (max-width:560px){td:first-child{white-space:normal;word-break:break-all}td{display:block;padding:10px 14px}td:first-child{border-top:1px solid var(--line);padding-bottom:0}tr:first-child td:first-child{border-top:0}td:last-child{border-top:0}}
+</style>
+</head>
+<body>
+<div class="wrap">
+<header class="top">
+  <a class="brand" href="https://luispuertollano.github.io/claude-code-session-follow-up/es/">follow<span>-</span>up</a>
+  <nav class="top"><a class="hide-s" href="#install">Instalar</a><a class="hide-s" href="https://github.com/LuisPuertollano/claude-code-session-follow-up/blob/main/docs/es/guia.md">Guía</a><a href="../" hreflang="en">English</a><a href="https://github.com/LuisPuertollano/claude-code-session-follow-up">GitHub</a></nav>
+</header>
+
+<main>
+<div class="hero">
+  <span class="eyebrow">Un plugin para Claude Code</span>
+  <h1>Empieza de cero.<br><em>Sin perder nada.</em></h1>
+  <p class="lead">Cuando una conversación llena su contexto, Claude Code la compacta y olvida lo que el resumen deja fuera. <b>follow-up</b> abre la parte siguiente en una sesión nueva: mismo entorno, repositorio y rama, con un traspaso, mientras la sesión en la que estabas queda tal cual.</p>
+  <div class="ctas">
+    <a class="btn primary" href="#install">Instalar</a>
+    <a class="btn" href="https://github.com/LuisPuertollano/claude-code-session-follow-up">Ver en GitHub</a>
+    <span class="cmd">$ /follow-up</span>
+  </div>
+</div>
+
+<section>
+  <h2>¿Por qué no compactar sin más?</h2>
+  <div class="cards"><div class="card"><h3>No se pierde nada</h3><p>La sesión actual no se compacta, ni se borra, ni se archiva. Todos los mensajes y resultados siguen ahí.</p></div><div class="card"><h3>Un comienzo limpio</h3><p>La sesión nueva empieza con el contexto vacío y un traspaso ordenado: objetivo, estado, decisiones, próximos pasos.</p></div><div class="card"><h3>Consulta en vez de suponer</h3><p>Si al traspaso le falta un detalle, la sesión nueva lee la anterior en vez de inventárselo.</p></div></div>
+</section>
+
+<section>
+  <h2>Lo que hace un solo comando</h2>
+  <p class="sub">No arranca mientras quede algo sin subir, porque la sesión nueva empieza desde un clon limpio.</p>
+  <div class="figure"><img src="../assets/es/flow.svg" alt="Lo que hace un solo comando" width="1280" height="380" loading="lazy"></div>
+</section>
+
+<section>
+  <h2>Una cadena que se encuentra</h2>
+  <p class="sub">Cada parte la crea la primera sesión de la cadena, así que todas quedan juntas, a un solo nivel, bajo la sesión donde empezó el trabajo. Los títulos dicen dónde sigue: «Mi tarea · parte 1 → parte 4».</p>
+  <div class="figure"><img src="../assets/es/chain.svg" alt="Una cadena que se encuentra" width="1280" height="470" loading="lazy"></div>
+</section>
+
+<section id="install">
+  <h2>Instalar</h2>
+  <div class="cards"><div class="card"><p class="tag">Recomendado: lo reciben todas tus sesiones.</p><h3>Tu cuenta de claude.ai</h3><p>En <a href="https://claude.ai/customize/plugins">Customize → Plugins</a>: <b>Add → Add marketplace</b>, escribe el nombre de abajo, activa <b>Sync automatically</b> y añade <b>follow-up</b>.</p><pre data-copy="Copiar" data-copied="Copiado"><code>LuisPuertollano/claude-code-session-follow-up</code></pre></div><div class="card"><p class="tag">En el prompt de una sesión de terminal.</p><h3>Un solo ordenador</h3><p>Activa una vez la actualización automática en <code>/plugin</code> → Marketplaces.</p><pre data-copy="Copiar" data-copied="Copiado"><code>/plugin install follow-up --marketplace LuisPuertollano/claude-code-session-follow-up</code></pre></div><div class="card"><p class="tag">Para las sesiones que crea follow-up.</p><h3>Entornos en la nube</h3><p>Todavía no reciben los plugins de tu cuenta. Pon este setup script en cada entorno, y la variable <code>CLAUDE_CODE_PLUGIN_DIRS=/opt/follow-up</code>.</p><pre data-copy="Copiar" data-copied="Copiado"><code>rm -rf /opt/follow-up
+git clone --depth 1 https://github.com/LuisPuertollano/claude-code-session-follow-up /opt/follow-up || true</code></pre></div></div>
+</section>
+
+<section>
+  <h2>Uso</h2>
+  <table><tbody><tr><td>/follow-up</td><td>Empieza el follow-up ahora.</td></tr><tr><td>/follow-up here</td><td>Crea la parte siguiente bajo esta sesión.</td></tr><tr><td>/follow-up options</td><td>Abre el panel, o un menú de texto donde ninguna app lo dibuja.</td></tr><tr><td>/follow-up status</td><td>Contexto, estado, opciones, versión y apps conectadas.</td></tr></tbody></table>
+  <p class="note">Donde la app dibuja mods, una banda sobre el prompt muestra el contexto usado y un botón <b>New session</b>. Por defecto avisa al 80 % del contexto. Los mensajes del mod están en inglés; el traspaso, en el idioma de tu sesión.</p>
+  <div class="links"><a class="btn primary" href="https://github.com/LuisPuertollano/claude-code-session-follow-up/blob/main/docs/es/guia.md">Leer la guía completa</a><a class="btn" href="https://github.com/LuisPuertollano/claude-code-session-follow-up/blob/main/docs/verification.md">Estado de verificación (en inglés)</a></div>
+</section>
+</main>
+
+<footer>Licencia MIT. Sin relación con Anthropic. Claude y Claude Code son productos de Anthropic. · <a href="https://github.com/LuisPuertollano/claude-code-session-follow-up">GitHub</a> · <a href="../">English</a></footer>
+</div>
+<script>
+document.querySelectorAll('pre[data-copy]').forEach(function(pre){
+  var b=document.createElement('button');b.type='button';b.textContent=pre.dataset.copy;
+  b.addEventListener('click',function(){
+    var text=pre.querySelector('code').textContent;
+    var done=function(){b.textContent=pre.dataset.copied;setTimeout(function(){b.textContent=pre.dataset.copy},1500)};
+    if(navigator.clipboard){navigator.clipboard.writeText(text).then(done,function(){})}
+  });
+  pre.appendChild(b);
+});
+</script>
+</body>
+</html>
