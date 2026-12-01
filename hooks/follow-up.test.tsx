@@ -13,6 +13,7 @@ import {
   encodeRequest,
   rootOf,
   isOwnRepo,
+  keptHandoff,
   compareVersions,
   syncedNote,
   versionOf,
@@ -112,6 +113,8 @@ const mount = (
     paneUndrawn?: boolean
     local?: boolean
     bgOutput?: string
+    createFails?: string
+    bgFails?: string
     root?: string
     repos?: string[]
     notRepos?: string[]
@@ -174,6 +177,9 @@ const mount = (
   on('process.run', (_, e) => {
     if (e.argv[1] === '--bg') {
       spawned.push(e.argv)
+      if (o.bgFails) {
+        return { value: { exitCode: 1, stdout: '', stderr: o.bgFails, isStdoutTruncated: false, isStderrTruncated: false } }
+      }
       const out = o.bgOutput ?? 'Started in the background: 1b9d6bcd-bbfd-4b2d-9b5d-ab8dfbbd4bed'
       return { value: { exitCode: 0, stdout: out, stderr: '', isStdoutTruncated: false, isStderrTruncated: false } }
     }
@@ -260,6 +266,9 @@ const mount = (
     if (e.tool === 'list_sessions') return { value: text({ ccr: { data: (o.children ?? []).map(title => ({ title })) } }) }
     if (e.tool === 'create_session' && o.refuseEffort && 'effort' in e.args) {
       return { value: { content: [{ type: 'text' as const, text: o.refuseEffort }], isError: true } }
+    }
+    if (e.tool === 'create_session' && o.createFails) {
+      return { value: { content: [{ type: 'text' as const, text: o.createFails }], isError: true } }
     }
     if (e.tool === 'create_session') return { value: text(o.create ?? { ccr: { id: CHILD_ID } }) }
     return { value: text({ ok: true }) }
@@ -1471,4 +1480,61 @@ test('with nest group and the group archived, the part is created here and keeps
   const create = m.calls.find(c => c.tool === 'create_session')?.args ?? {}
   expect(create.tags).toEqual([`follow-up-of:${REQ_ID}`, `follow-up-root:${ROOT_ID}`])
   expect(r.text).toContain('created the new one itself')
+})
+
+// ── A handoff written before a failure is kept ──────────────────────────────
+
+test('a kept handoff says how to use it and is trimmed', () => {
+  const t = keptHandoff('\n## Goal\nShip it.\n\n')
+  expect(t).toContain('paste this as its first message')
+  expect(t).toContain('---\n## Goal\nShip it.\n---')
+})
+
+test('when create_session fails, the handoff already written is kept, shown and copyable', async ($, on) => {
+  mount(on, { createFails: 'environment not found' })
+  await start($)
+
+  const r = await command($, '')
+
+  expect(r.text).toContain('No new session was created. create_session failed: environment not found')
+  expect(r.text).toContain('Try the follow-up.')
+  expect(r.text).toContain('paste this as its first message')
+  const ui = await $.ui.mount({ ...PANEL, surface: 'desktop' } as never)
+  expect(await ui.find({ type: 'Button', key: 'copy-handoff' })).toBeDefined()
+  await ui.unmount()
+})
+
+test('a failure before the handoff is written has nothing to keep', async ($, on) => {
+  mount(on, { nothingToFork: true })
+  await start($)
+
+  const r = await command($, '')
+
+  expect(r.text).toContain('No new session was created.')
+  expect(r.text).not.toContain('paste this as its first message')
+  const ui = await $.ui.mount({ ...PANEL, surface: 'desktop' } as never)
+  expect(await ui.find({ type: 'Button', key: 'copy-handoff' })).toBeUndefined()
+  await ui.unmount()
+})
+
+test('when claude --bg fails, the local handoff is kept too', async ($, on) => {
+  mount(on, { local: true, bgFails: 'unknown option --bg' })
+  await start($)
+
+  const r = await command($, '')
+
+  expect(r.text).toContain('“claude --bg” failed: unknown option --bg')
+  expect(r.text).toContain('Try the follow-up.')
+})
+
+test('when the first session does not answer, the handoff sent to it is kept', async ($, on) => {
+  mount(on, { self: session(REQ_ID, 'Mod · part 2', [`follow-up-of:${ROOT_ID}`]) })
+  const clock = mock.clock(on)
+  await start($)
+  await command($, '')
+  await clock.advance(240_000)
+  const ui = await $.ui.mount({ ...PANEL, surface: 'desktop' } as never)
+  expect(await ui.find({ type: 'Button', key: 'copy-handoff' })).toBeDefined()
+  expect(await ui.find({ type: 'Button', key: 'here' })).toBeDefined()
+  await ui.unmount()
 })

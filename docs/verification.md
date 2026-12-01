@@ -10,7 +10,7 @@ it).
 | What | Status |
 |---|---|
 | Types (`tsc`) and `claude plugin validate` | ✅ pass |
-| Tests with the simulated engine (`claude plugin test`): 89 cases | ✅ pass, also in CI |
+| Tests with the simulated engine (`claude plugin test`) | ✅ pass, also in CI |
 | Real end-to-end follow-up from a cloud session | ✅ works (tested as `relevo`, the Spanish predecessor of this mod) |
 | The “New session” button blocks on a branch not on GitHub, in the desktop app | ✅ checked (0.2.2); 0.2.3 lets a fresh branch with nothing of its own through |
 | The “New session” button end to end in the desktop app, cloud session, 0.2.3 | ⚠️ “Chat session · part 2” was created and the previous one renamed, but the new session could not start: its branch was not on GitHub. Fixed in 0.2.4 and 0.3.1 |
@@ -45,3 +45,4 @@ it).
 | Starting from the default branch rather than a leftover branch that also holds HEAD (0.4.10) | ⏳ parts were cloned from the old `ccr-b7287e28-jsc0zz` instead of `main` on 0.4.9 (30-11-2026); the fix is tested with the simulated engine only; whether it also avoids the detached HEAD is not known |
 | `/follow-up status` shows the running version and a shadowed account copy (0.4.11) | ⏳ tested with the simulated engine only |
 | A follow-up whose first session is archived (0.4.12) | ✅ on 0.4.11 part 3 of a chain whose parts 1 and 2 were archived created part 4 under itself, and part 4 kept the archived part 1 as its root, so each later part went one level deeper. On 1.0.0 (same code as 0.4.12) part 5, whose root tag still named the archived part 1, created part 6 under itself with `follow-up-root` set to part 5; `/follow-up` from part 6 then asked part 5, which created part 7 under itself, next to part 6 (30-11-2026). Parts already nested a level deeper are not moved: that is done by hand with Nest in |
+| A handoff written before a failure is kept: printed, logged and in the panel with **Copy the handoff** (1.1.0) | ⏳ tested with the simulated engine only; copying from an app other than the terminal is not expected to work yet |

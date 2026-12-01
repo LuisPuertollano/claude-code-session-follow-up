@@ -25,9 +25,10 @@ export type Phase =
   | { kind: 'checking' }
   | { kind: 'writing' }
   | { kind: 'creating' }
-  | { kind: 'waiting'; rootId: string; requestId: string }
+  | { kind: 'waiting'; rootId: string; requestId: string; handoff?: string }
   | { kind: 'blocked'; reasons: string[] }
-  | { kind: 'error'; message: string }
+  /** `handoff`: the one written before the attempt failed, kept to paste into a new session. */
+  | { kind: 'error'; message: string; handoff?: string }
   | { kind: 'done'; child: Child; notes: string[] }
 
 declare module 'claude-code' {
