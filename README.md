@@ -52,6 +52,20 @@ chain sits one level deep in the session list:
 
 The details, step by step, are in the [guide](docs/guide.md#what-happens-when-you-run-it).
 
+## How it compares
+
+| | `/compact` | Copy-paste handoff skill¹ | `/handover` proposal² | **follow-up** |
+|---|---|---|---|---|
+| The session you were in | replaced by a summary | stays | archived | **stays, not compacted** |
+| Who opens the new session | (same session) | you, by pasting | Claude Code | **follow-up**, with the same environment, repository, branch and tags |
+| Structured handoff | free summary | fixed sections, with corrections | fixed sections, with rejected approaches | fixed sections, with binding corrections and what was tried or rejected |
+| Review the handoff first | no | yes, while pasting | accept / edit / cancel | not yet; if creating fails it is kept to paste |
+| The new session can read the old one | no | no | links only | **yes**, its transcript |
+| Where | Claude Code | Claude Code, desktop app, Cowork | Claude Code (not built) | Claude Code: cloud sessions; your computer, experimental |
+
+¹ A `SKILL.md` you copy into your skills folder ([02ui.com](https://02ui.com/skills/claude-code-new-session-without-losing-context/)).
+² Feature request [anthropics/claude-code#54254](https://github.com/anthropics/claude-code/issues/54254), closed by a bot for inactivity (“not planned”) with no reply from Anthropic.
+
 ## Install
 
 This repository is a plugin marketplace (`session-follow-up`) holding one
