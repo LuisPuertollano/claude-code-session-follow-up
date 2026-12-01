@@ -45,7 +45,8 @@ flowchart TD
 3. **Writes the handoff automatically**, with `$.model.fork`: a side question
    about the current conversation that adds nothing to it and does not compact
    it. The handoff has fixed sections (goal, current state, decisions, user
-   preferences, what did not work, next steps, open questions, reference data)
+   preferences, user corrections, which bind the new session, what was tried
+   or rejected and why, next steps, open questions, reference data)
    and is written **in the language you use in the session**.
    Right after a session resumes in a new container, or after `/clear`, there
    is nothing to fork until a turn has ended: then follow-up reads the

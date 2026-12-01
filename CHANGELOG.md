@@ -3,6 +3,13 @@
 Every change that reaches `main` bumps `version` in `.claude-plugin/plugin.json`
 and gets a line here, so installs with auto-update pick it up.
 
+## 1.2.0
+
+- The handoff has two more fixed sections: **User corrections (binding)**,
+  what the user corrected or said no to, which the new session must follow;
+  and **Tried or rejected**, which replaces “What did not work” and adds the
+  options turned down without trying them, each with the reason.
+
 ## 1.1.0
 
 - A handoff written before the attempt failed is kept instead of thrown away:
