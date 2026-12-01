@@ -165,6 +165,16 @@ with its dropdowns are drawn (29-11-2026).
 > the start. Everything also works through the command, and `/follow-up
 > options` answers the options as a text menu where no app draws the panel.
 
+### If the new session cannot be created
+
+Once the handoff is written, a failure does not throw it away: when
+`create_session` or `claude --bg` fails, or the first session of the chain does
+not answer, the handoff is kept. `/follow-up` prints it after the error, the
+transcript gets it as a line, and the panel shows it with a **Copy the handoff**
+button. Paste it as the first message of a new session to carry on. (Copying
+works in the terminal; where an app cannot copy yet, select the text in the
+panel.)
+
 ## Sessions on your own computer (experimental)
 
 On a local session (terminal, desktop app, Remote Control) there is no session

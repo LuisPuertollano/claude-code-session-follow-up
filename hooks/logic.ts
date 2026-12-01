@@ -515,6 +515,16 @@ What must be asked or checked.
 ## Reference data
 IDs, paths, URLs, commands and concrete values the new session will need.`
 
+/** A handoff written before the attempt failed: kept for the person to paste into a new session. */
+export const keptHandoff = (handoff: string): string =>
+  [
+    'The handoff was written, so nothing is lost. To continue, start a new session and paste this as its first message:',
+    '',
+    '---',
+    handoff.trim(),
+    '---',
+  ].join('\n')
+
 export type ChildData = {
   parent: CurrentSession
   handoff: string

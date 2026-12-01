@@ -3,6 +3,13 @@
 Every change that reaches `main` bumps `version` in `.claude-plugin/plugin.json`
 and gets a line here, so installs with auto-update pick it up.
 
+## 1.1.0
+
+- A handoff written before the attempt failed is kept instead of thrown away:
+  when `create_session` or `claude --bg` fails, or the first session of the
+  chain does not answer, `/follow-up` prints it after the error, the transcript
+  gets it, and the panel shows it with a **Copy the handoff** button.
+
 ## 1.0.0
 
 - First release. The plugin works as in 0.4.12; what changes is around it:

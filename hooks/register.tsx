@@ -6,6 +6,7 @@ import {
   EFFORTS,
   HANDOFF_REQUEST,
   handoffFromTranscript,
+  keptHandoff,
   transcriptText,
   HELP,
   MODES,
@@ -270,10 +271,23 @@ async function takenParts($: E): Promise<number[]> {
 
 // ── The follow-up ───────────────────────────────────────────────────────────
 
-async function fail($: E, message: string): Promise<string> {
-  await setPhase($, { kind: 'error', message })
-  $.ui.toast(message)
-  return `No new session was created. ${message}`
+/**
+ * Ends an attempt that created nothing. A handoff already written is kept, in the
+ * phase (the panel shows it, with a button to copy it), the transcript and the answer.
+ */
+async function fail($: E, message: string, handoff?: string): Promise<string> {
+  const kept = handoff?.trim() ? handoff : undefined
+  await setPhase($, { kind: 'error', message, ...(kept ? { handoff: kept } : {}) })
+  $.ui.toast(kept ? `${message} The handoff is kept: see Options.` : message)
+  if (!kept) return `No new session was created. ${message}`
+  $.ui.log(`follow-up · ${keptHandoff(kept)}`)
+  return `No new session was created. ${message}\n\n${keptHandoff(kept)}`
+}
+
+/** Puts a kept handoff on the clipboard of the surface whose button was pressed. */
+async function copyHandoff($: E, text: string, surface: string): Promise<void> {
+  const r = await $.ui.copy({ text, surface: surface as never })
+  $.ui.toast(r.isCopied ? 'Handoff copied.' : 'Could not copy it here: select the text in the panel and copy it.')
 }
 
 /** What the last self-update did, for /follow-up status. */
@@ -415,6 +429,8 @@ async function followUp($: E, base: Options, here = false): Promise<string> {
 
   const o = await effective($, base)
   await setPhase($, { kind: 'checking' })
+  /** The handoff once written, so a later failure does not lose it. */
+  let written: string | undefined
 
   try {
     // 1. The current session, as the server sees it.
@@ -460,6 +476,7 @@ async function followUp($: E, base: Options, here = false): Promise<string> {
       )
     }
     if (!handoff.text.trim()) return await fail($, 'The handoff came back empty.')
+    written = handoff.text
 
     // 4. Under the first session of the chain: it creates the new one and answers.
     let rootId = rootOf(parent)
@@ -489,12 +506,13 @@ async function followUp($: E, base: Options, here = false): Promise<string> {
     const t = titles(parent.title, await takenParts($), o.partWord, o.shortTitles)
     const data = { parent, handoff: handoff.text, start: o.newSessionStart, part: t.part, rootId: rootId ?? parent.id }
     const created = await createSession($, createArgs(data, t.child))
-    if (created.isError) return await fail($, `create_session failed: ${textOf(created.content).slice(0, 400)}`)
+    if (created.isError) return await fail($, `create_session failed: ${textOf(created.content).slice(0, 400)}`, written)
     const id = createdId(jsonOf(created.content), textOf(created.content), parent.id)
     if (!id) {
       return await fail(
         $,
         'The session may have been created, but its id is not in the answer. Check your session list before trying again.',
+        written,
       )
     }
     const child = { id, title: t.child, url: `${SESSION_URL}${id}` }
@@ -529,7 +547,7 @@ async function followUp($: E, base: Options, here = false): Promise<string> {
       ...notes.map(n => `Note: ${n}`),
     ].join('\n')
   } catch (err) {
-    return await fail($, `Unexpected error: ${String(err)}`)
+    return await fail($, `Unexpected error: ${String(err)}`, written)
   }
 }
 
@@ -583,10 +601,10 @@ async function followUpLocal($: E, o: Options): Promise<string> {
   try {
     run = await startBackground($, backgroundArgs(o.claudeCommand, t.child, data), root)
   } catch (err) {
-    return await fail($, `Could not start “${o.claudeCommand} --bg” here: ${String(err)}`)
+    return await fail($, `Could not start “${o.claudeCommand} --bg” here: ${String(err)}`, handoff.text)
   }
   if (run.exitCode !== 0) {
-    return await fail($, `“${o.claudeCommand} --bg” failed: ${(run.stderr || run.stdout).trim().slice(0, 400)}`)
+    return await fail($, `“${o.claudeCommand} --bg” failed: ${(run.stderr || run.stdout).trim().slice(0, 400)}`, handoff.text)
   }
   const childId = backgroundId(`${run.stdout}\n${run.stderr}`)
   const notes: string[] = []
@@ -626,7 +644,7 @@ async function askRoot(
   } catch {
     return undefined
   }
-  await setPhase($, { kind: 'waiting', rootId, requestId })
+  await setPhase($, { kind: 'waiting', rootId, requestId, handoff })
   $.clock.after(WAIT_MS, () => {
     void giveUp($, requestId)
   })
@@ -640,11 +658,11 @@ async function askRoot(
 async function giveUp($: E, requestId: string): Promise<void> {
   const p = await read($, phase)
   if (p.kind !== 'waiting' || p.requestId !== requestId) return
-  await setPhase($, {
-    kind: 'error',
-    message:
-      'The first session did not answer. Wake it (open it) and try again, or use “Create it under this session” or /follow-up here: the new part then sits one level deeper.',
-  })
+  await fail(
+    $,
+    'The first session did not answer. Wake it (open it) and try again, or use “Create it under this session” or /follow-up here: the new part then sits one level deeper.',
+    p.handoff,
+  )
 }
 
 /** Answers the session that asked; a lost answer leaves it to time out. */
@@ -726,9 +744,12 @@ async function handleRequest($: E, base: Options, req: FollowUpRequest): Promise
 /** In the session that asked: the first session's answer. */
 async function handleReply($: E, base: Options, answer: FollowUpReply): Promise<void> {
   if (!answer.ok) {
-    const message = `The first session could not create it: ${answer.message} Use /follow-up here to create it under this session.`
-    await setPhase($, { kind: 'error', message })
-    $.ui.toast(message)
+    const p = await read($, phase)
+    await fail(
+      $,
+      `The first session could not create it: ${answer.message} Use /follow-up here to create it under this session.`,
+      p.kind === 'waiting' ? p.handoff : undefined,
+    )
     return
   }
   const notes = [`Created by the first session of the chain, “${answer.rootTitle}”.`]
@@ -990,7 +1011,9 @@ export const register: Register = (on, opts) => {
       p.kind === 'blocked'
         ? `blocked: ${p.reasons.length} unpushed item(s)`
         : p.kind === 'error'
-          ? 'the last attempt failed (see Options)'
+          ? p.handoff
+            ? 'the last attempt failed; the handoff is kept (see Options)'
+            : 'the last attempt failed (see Options)'
           : running
             ? describePhase(p)
             : high
@@ -1094,6 +1117,10 @@ export const register: Register = (on, opts) => {
           <Text>State: {describePhase(p)}</Text>
           {p.kind === 'blocked' && p.reasons.map(r => <Text color="warning">• {r}</Text>)}
           {p.kind === 'error' && <Text color="error">{p.message}</Text>}
+          {p.kind === 'error' && p.handoff && (
+            <Text>The handoff was written and is kept: copy it and paste it as the first message of a new session.</Text>
+          )}
+          {p.kind === 'error' && p.handoff && <Text dimColor>{p.handoff}</Text>}
           {p.kind === 'done' &&
             (p.child.url ? (
               <Text>
@@ -1107,6 +1134,15 @@ export const register: Register = (on, opts) => {
           {p.kind === 'done' && p.notes.map(n => <Text color="warning">• {n}</Text>)}
         </Box>
 
+        {p.kind === 'error' && p.handoff && (
+          <Button
+            key="copy-handoff"
+            label="Copy the handoff"
+            onPress={press => {
+              void copyHandoff($, p.handoff ?? '', press.surface)
+            }}
+          />
+        )}
         {(p.kind === 'waiting' || p.kind === 'error') && (
           <Button
             key="here"

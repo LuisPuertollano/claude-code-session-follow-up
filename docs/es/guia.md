@@ -170,6 +170,15 @@ dibujan la banda y el panel con sus desplegables (29-11-2026).
 > `/follow-up options` responde con las opciones como menú de texto donde
 > ninguna app dibuja el panel.
 
+### Si no se puede crear la sesión nueva
+
+Una vez escrito el traspaso, un fallo no lo tira: si falla `create_session` o
+`claude --bg`, o si la primera sesión de la cadena no responde, el traspaso se
+guarda. `/follow-up` lo muestra después del error, el registro lo recoge en una
+línea y el panel lo enseña con un botón **Copy the handoff**. Pégalo como primer
+mensaje de una sesión nueva para seguir. (Copiar funciona en la terminal; donde
+una app todavía no puede copiar, selecciona el texto del panel.)
+
 ## Sesiones en tu propio ordenador (experimental)
 
 En una sesión local (terminal, app de escritorio, Remote Control) no hay
