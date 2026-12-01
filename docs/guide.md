@@ -378,6 +378,14 @@ account copy is newer than the one running, a toast says so at session start.
   session is told to read the previous one before assuming anything.
 - **The follow-up waits for the current turn to finish**, so the handoff sees
   the whole conversation.
+- **A session resumed in a new container may start without follow-up.** On
+  30-11-2026 a part resumed in a new container had `CLAUDE_CODE_PLUGIN_DIRS`
+  but no `/opt/follow-up` (“Path not found”): the setup script had not run
+  there, so `/follow-up` did not exist. The mod cannot warn about it, since it
+  is not loaded. To go on from such a session, ask Claude there for a handoff
+  with the sections in the [guide](#what-happens-when-you-run-it), start a new
+  session in the same environment and paste it; the new one loads follow-up
+  again and can still read the old one.
 
 ## Development
 

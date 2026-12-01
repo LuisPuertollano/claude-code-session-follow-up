@@ -388,6 +388,15 @@ nueva que la que se ejecuta, un toast lo dice al arrancar la sesión.
   pide a la sesión nueva que lea la anterior antes de suponer nada.
 - **El follow-up espera a que termine el turno actual**, para que el traspaso
   vea toda la conversación.
+- **Una sesión reanudada en un contenedor nuevo puede arrancar sin follow-up.**
+  El 30-11-2026 una parte reanudada en un contenedor nuevo tenía
+  `CLAUDE_CODE_PLUGIN_DIRS` pero no `/opt/follow-up` («Path not found»): el
+  setup script no se había ejecutado ahí, así que `/follow-up` no existía. El
+  mod no puede avisar, porque no está cargado. Para seguir desde una sesión así,
+  pide allí a Claude un traspaso con las secciones de la
+  [guía](#qué-pasa-al-ejecutarlo), abre tú una sesión nueva en el mismo entorno
+  y pégalo; la nueva vuelve a cargar follow-up y puede seguir leyendo la
+  anterior.
 
 ## Desarrollo
 
