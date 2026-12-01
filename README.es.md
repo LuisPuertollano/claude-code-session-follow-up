@@ -55,6 +55,20 @@ queda a un solo nivel en la lista de sesiones:
 
 El detalle, paso a paso, está en la [guía](docs/es/guia.md#qué-pasa-al-ejecutarlo).
 
+## Comparación
+
+| | `/compact` | Skill de traspaso para copiar y pegar¹ | Propuesta `/handover`² | **follow-up** |
+|---|---|---|---|---|
+| La sesión en la que estabas | se sustituye por un resumen | se queda | se archiva | **se queda, sin compactar** |
+| Quién abre la sesión nueva | (la misma sesión) | tú, pegando | Claude Code | **follow-up**, con el mismo entorno, repositorio, rama y etiquetas |
+| Traspaso estructurado | resumen libre | secciones fijas, con correcciones | secciones fijas, con enfoques descartados | secciones fijas, con correcciones vinculantes y lo probado o descartado |
+| Revisar el traspaso antes | no | sí, al pegarlo | aceptar / editar / cancelar | todavía no; si falla la creación se guarda para pegarlo |
+| La sesión nueva puede leer la anterior | no | no | solo enlaces | **sí**, su conversación |
+| Dónde | Claude Code | Claude Code, app de escritorio, Cowork | Claude Code (no existe) | Claude Code: sesiones en la nube; en tu ordenador, experimental |
+
+¹ Un `SKILL.md` que copias en tu carpeta de skills ([02ui.com](https://02ui.com/skills/claude-code-new-session-without-losing-context/)).
+² Petición [anthropics/claude-code#54254](https://github.com/anthropics/claude-code/issues/54254), cerrada por un bot por inactividad («not planned») sin respuesta de Anthropic.
+
 ## Instalar
 
 Este repositorio es un marketplace de plugins (`session-follow-up`) con un solo
