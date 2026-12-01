@@ -123,6 +123,21 @@ current session creates the part, and with `first` becomes the chain's first
 session from then on. `previous`
 nests each new session under the one it follows, a level deeper each time.
 
+**Archiving parts.** Archive any part except the chain's first session: with
+`first`, the other parts hang from it, so nothing moves. A part that another
+part hangs from is different: it happens with “Create it under this session”,
+`/follow-up here`, `previous`, or parts made while the first session was
+archived. Archiving it takes the parts under it out of the nesting and out of
+the group they were in. Follow-up cannot move a session under another one; only
+the app can (right-click → Nest in), so nest those parts under the first
+session before archiving, or archive them too.
+
+**Using an archived first session again.** Unarchive it, then put its id in the
+`follow-up-root:` tag of the session you follow up from (follow-up reads the
+first session from that tag, not by walking the chain back). New parts then go
+under it again. Parts made in the meantime stay where they are, and are
+numbered after the part that asks (1.3.1).
+
 ## Using it
 
 ### The command
