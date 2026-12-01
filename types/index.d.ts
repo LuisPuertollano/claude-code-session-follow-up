@@ -15,6 +15,8 @@ export type Options = {
   partWord: string
   shortTitles: boolean
   claudeCommand: string
+  /** Show the handoff and ask before creating the new session. */
+  previewHandoff: boolean
 }
 
 /** `url` only for a cloud session; a local one is opened with `claude attach <id>`. */
@@ -24,6 +26,8 @@ export type Phase =
   | { kind: 'idle' }
   | { kind: 'checking' }
   | { kind: 'writing' }
+  /** The handoff is shown and the person is asked to create, cancel or add notes. */
+  | { kind: 'reviewing'; handoff: string }
   | { kind: 'creating' }
   | { kind: 'waiting'; rootId: string; requestId: string; handoff?: string }
   | { kind: 'blocked'; reasons: string[] }

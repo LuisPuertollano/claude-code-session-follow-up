@@ -139,6 +139,7 @@ nests each new session under the one it follows, a level deeper each time.
 | `/follow-up effort session\|low\|medium\|high` | Effort used to write the handoff. |
 | `/follow-up start wait\|continue` | What the new session does first. |
 | `/follow-up stash on\|off` | Block on a pending `git stash` or not. |
+| `/follow-up preview on\|off` | Show the handoff and ask before creating the new session, or not. |
 | `/follow-up nest first\|group\|previous` | Where new sessions go (see above). |
 | `/follow-up word part\|parte\|partie\|Teil\|deel` | The word in the titles. |
 | `/follow-up short on\|off` | Titles “parte 2” instead of “My task · parte 2”. |
@@ -165,6 +166,17 @@ with its dropdowns are drawn (29-11-2026).
 > drawn there. Restarting Claude Code, or a new session, loads the plugin from
 > the start. Everything also works through the command, and `/follow-up
 > options` answers the options as a text menu where no app draws the panel.
+
+### Reviewing the handoff first
+
+With `/follow-up preview on` (or **Preview the handoff before creating** in the
+panel), follow-up shows the handoff before it creates anything: in the
+transcript and in the panel. Then it asks in Claude Code's own question dialog:
+**Create it**, **Cancel**, or type under **Other** anything to add. What you
+type goes into the handoff as a last section, “Notes from the user (binding)”.
+Cancel, or closing the dialog, creates nothing and keeps the handoff (see
+below). The handoff itself cannot be edited line by line: the mod API has no
+multi-line text field.
 
 ### If the new session cannot be created
 
@@ -234,6 +246,7 @@ field and is kept in the mod's store (`$.store`).
 | `nest_under` | `first`, `group`, `previous` | `first` | Where new sessions go (see above). |
 | `part_word` | `part`, `parte`, `partie`, `Teil`, `deel` | `part` | The word in the titles. |
 | `short_titles` | on / off | off | “parte 2” instead of “My task · parte 2”. |
+| `preview_handoff` | on / off | off | Shows the handoff and asks before creating the new session (see below). Off, one press and no questions. |
 | `claude_command` | a command | `claude` | Command that starts Claude Code, for the new session on a local computer. Plugin configuration only. |
 
 ## Install

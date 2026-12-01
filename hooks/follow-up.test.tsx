@@ -14,6 +14,7 @@ import {
   rootOf,
   isOwnRepo,
   keptHandoff,
+  reviewed,
   HANDOFF_REQUEST,
   compareVersions,
   syncedNote,
@@ -115,6 +116,8 @@ const mount = (
     local?: boolean
     bgOutput?: string
     createFails?: string
+    /** The answer to the handoff review; 'dismiss' closes the dialog. */
+    review?: string
     bgFails?: string
     root?: string
     repos?: string[]
@@ -213,6 +216,14 @@ const mount = (
     return { value: { isAnswered: true, text: '## Goal\nTry the follow-up.', usage: {} } as never }
   })
   on('session.messages', () => ({ value: (o.transcript ?? []) as never }))
+  const asked: string[] = []
+  on('tool.call', { tool: 'AskUserQuestion' }, (_, e) => {
+    const questions = (e as unknown as { questions: { question: string }[] }).questions
+    const q = questions[0]?.question ?? ''
+    asked.push(q)
+    if (o.review === 'dismiss' || o.review === undefined) return { deny: 'dismissed' }
+    return { result: { questions, answers: { [q]: o.review } } as never }
+  })
   const SYNCED = '/cfg/plugins/synced'
   on('fs.exists', (_, e) => ({ value: e.path === SYNCED && o.synced !== undefined }))
   on('fs.list', (_, e) => {
@@ -275,7 +286,7 @@ const mount = (
     return { value: text({ ok: true }) }
   })
 
-  return { calls, toasts, forks, completes, merged, store, spawned, renamed, sent }
+  return { calls, toasts, forks, completes, merged, store, spawned, renamed, sent, asked }
 }
 
 const start = ($: Engine) => $.session.start({ cwd: '/home/user/project', surface: 'desktop', isInteractive: true })
@@ -1555,4 +1566,66 @@ test('the handoff asks for binding corrections and for what was rejected, with t
   ])
   expect(HANDOFF_REQUEST).toContain('The new session must follow these.')
   expect(HANDOFF_REQUEST).toContain('each with the reason')
+})
+
+// ── Previewing the handoff ──────────────────────────────────────────────────
+
+test('the review answer: create, cancel, or notes added to the handoff', () => {
+  expect(reviewed('## Goal\nX', 'Create it')).toBe('## Goal\nX')
+  expect(reviewed('## Goal\nX', 'Cancel')).toBeUndefined()
+  expect(reviewed('## Goal\nX\n', 'Use the staging branch')).toBe('## Goal\nX\n\n## Notes from the user (binding)\nUse the staging branch')
+})
+
+test('/follow-up preview on|off is understood', () => {
+  expect(parseCommand('preview on')).toEqual({ kind: 'set', change: { previewHandoff: true } })
+  expect(parseCommand('preview off')).toEqual({ kind: 'set', change: { previewHandoff: false } })
+  expect(parseCommand('preview maybe').kind).toBe('help')
+})
+
+test('with preview off, nothing is asked', async ($, on) => {
+  const m = mount(on, { review: 'Cancel' })
+  await start($)
+  const r = await command($, '')
+  expect(r.text).toContain('New session created')
+  expect(m.asked).toHaveLength(0)
+})
+
+test('with preview on, creating it after the review', async ($, on) => {
+  const m = mount(on, { review: 'Create it' })
+  await start($)
+  await command($, 'preview on')
+  const r = await command($, '')
+  expect(m.asked).toHaveLength(1)
+  expect(r.text).toContain('New session created')
+  expect(String(m.calls.find(c => c.tool === 'create_session')?.args.prompt)).toContain('Try the follow-up.')
+})
+
+test('with preview on, notes typed under Other reach the new session', async ($, on) => {
+  const m = mount(on, { review: 'Keep the old API' })
+  await start($)
+  await command($, 'preview on')
+  await command($, '')
+  const prompt = String(m.calls.find(c => c.tool === 'create_session')?.args.prompt)
+  expect(prompt).toContain('## Notes from the user (binding)\nKeep the old API')
+})
+
+for (const answer of ['Cancel', 'dismiss']) {
+  test(`with preview on, ${answer === 'dismiss' ? 'closing the dialog' : 'Cancel'} creates nothing and keeps the handoff`, async ($, on) => {
+    const m = mount(on, { review: answer })
+    await start($)
+    await command($, 'preview on')
+    const r = await command($, '')
+    expect(m.calls.some(c => c.tool === 'create_session')).toBe(false)
+    expect(r.text).toContain('Cancelled at the handoff review.')
+    expect(r.text).toContain('Try the follow-up.')
+  })
+}
+
+test('with preview on, a local follow-up asks too', async ($, on) => {
+  const m = mount(on, { local: true, review: 'Create it' })
+  await start($)
+  await command($, 'preview on')
+  const r = await command($, '')
+  expect(m.asked).toHaveLength(1)
+  expect(r.text).toContain('New local session created')
 })

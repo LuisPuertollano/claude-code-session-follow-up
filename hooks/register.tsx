@@ -7,6 +7,9 @@ import {
   HANDOFF_REQUEST,
   handoffFromTranscript,
   keptHandoff,
+  REVIEW_OPTIONS,
+  REVIEW_QUESTION,
+  reviewed,
   transcriptText,
   HELP,
   MODES,
@@ -79,7 +82,7 @@ const context = atom({ plugin: 'follow-up', key: 'context' } as const, null)
 const working = atom({ plugin: 'follow-up', key: 'working' } as const, false)
 const vetoed = atom({ plugin: 'follow-up', key: 'vetoed' } as const, false)
 
-const RUNNING: readonly Phase['kind'][] = ['checking', 'writing', 'creating', 'waiting']
+const RUNNING: readonly Phase['kind'][] = ['checking', 'writing', 'reviewing', 'creating', 'waiting']
 /** How long to wait for the first session before offering to create the new one here. */
 const WAIT_MS = 240_000
 
@@ -284,6 +287,20 @@ async function fail($: E, message: string, handoff?: string): Promise<string> {
   return `No new session was created. ${message}\n\n${keptHandoff(kept)}`
 }
 
+/**
+ * With preview on: shows the handoff (transcript and panel) and asks. Resolves to
+ * the handoff to use, with any notes added, or undefined when the person cancelled.
+ */
+async function reviewHandoff($: E, handoff: string): Promise<string | undefined> {
+  await setPhase($, { kind: 'reviewing', handoff })
+  $.ui.log(`follow-up · the handoff, for you to review:\n\n${handoff.trim()}`)
+  try {
+    return reviewed(handoff, await $.ui.ask(REVIEW_QUESTION, { options: REVIEW_OPTIONS, header: 'follow-up' }))
+  } catch {
+    return undefined
+  }
+}
+
 /** Puts a kept handoff on the clipboard of the surface whose button was pressed. */
 async function copyHandoff($: E, text: string, surface: string): Promise<void> {
   const r = await $.ui.copy({ text, surface: surface as never })
@@ -477,6 +494,11 @@ async function followUp($: E, base: Options, here = false): Promise<string> {
     }
     if (!handoff.text.trim()) return await fail($, 'The handoff came back empty.')
     written = handoff.text
+    if (o.previewHandoff) {
+      const ok = await reviewHandoff($, written)
+      if (ok === undefined) return await fail($, 'Cancelled at the handoff review.', written)
+      written = ok
+    }
 
     // 4. Under the first session of the chain: it creates the new one and answers.
     let rootId = rootOf(parent)
@@ -496,7 +518,7 @@ async function followUp($: E, base: Options, here = false): Promise<string> {
       )
     }
     if (!here && target && target !== parent.id) {
-      const asked = await askRoot($, parent, target, handoff.text, o.newSessionStart)
+      const asked = await askRoot($, parent, target, written, o.newSessionStart)
       if (asked) return asked
       checked.notes.push('The first session could not be reached, so this session created the new one itself.')
     }
@@ -504,7 +526,7 @@ async function followUp($: E, base: Options, here = false): Promise<string> {
     // 5. Or here: same environment, repository and branch, linked to this one.
     await setPhase($, { kind: 'creating' })
     const t = titles(parent.title, await takenParts($), o.partWord, o.shortTitles)
-    const data = { parent, handoff: handoff.text, start: o.newSessionStart, part: t.part, rootId: rootId ?? parent.id }
+    const data = { parent, handoff: written, start: o.newSessionStart, part: t.part, rootId: rootId ?? parent.id }
     const created = await createSession($, createArgs(data, t.child))
     if (created.isError) return await fail($, `create_session failed: ${textOf(created.content).slice(0, 400)}`, written)
     const id = createdId(jsonOf(created.content), textOf(created.content), parent.id)
@@ -587,6 +609,12 @@ async function followUpLocal($: E, o: Options): Promise<string> {
       )
   }
   if (!handoff.text.trim()) return await fail($, 'The handoff came back empty.')
+  let text = handoff.text
+  if (o.previewHandoff) {
+    const ok = await reviewHandoff($, text)
+    if (ok === undefined) return await fail($, 'Cancelled at the handoff review.', text)
+    text = ok
+  }
 
   await setPhase($, { kind: 'creating' })
   const root = await $.session.root()
@@ -595,16 +623,16 @@ async function followUpLocal($: E, o: Options): Promise<string> {
   const stored = await $.store.get(TITLES_KEY)
   const known: Record<string, string> = stored && typeof stored === 'object' ? (stored as Record<string, string>) : {}
   const t = titles(known[id] ?? folderName(root))
-  const data = { parentId: id, transcriptPath, handoff: handoff.text, start: o.newSessionStart, part: t.part }
+  const data = { parentId: id, transcriptPath, handoff: text, start: o.newSessionStart, part: t.part }
 
   let run
   try {
     run = await startBackground($, backgroundArgs(o.claudeCommand, t.child, data), root)
   } catch (err) {
-    return await fail($, `Could not start “${o.claudeCommand} --bg” here: ${String(err)}`, handoff.text)
+    return await fail($, `Could not start “${o.claudeCommand} --bg” here: ${String(err)}`, text)
   }
   if (run.exitCode !== 0) {
-    return await fail($, `“${o.claudeCommand} --bg” failed: ${(run.stderr || run.stdout).trim().slice(0, 400)}`, handoff.text)
+    return await fail($, `“${o.claudeCommand} --bg” failed: ${(run.stderr || run.stdout).trim().slice(0, 400)}`, text)
   }
   const childId = backgroundId(`${run.stdout}\n${run.stderr}`)
   const notes: string[] = []
@@ -1121,6 +1149,8 @@ export const register: Register = (on, opts) => {
             <Text>The handoff was written and is kept: copy it and paste it as the first message of a new session.</Text>
           )}
           {p.kind === 'error' && p.handoff && <Text dimColor>{p.handoff}</Text>}
+          {p.kind === 'reviewing' && <Text>Review the handoff and answer the question in the conversation:</Text>}
+          {p.kind === 'reviewing' && <Text dimColor>{p.handoff}</Text>}
           {p.kind === 'done' &&
             (p.child.url ? (
               <Text>
@@ -1178,6 +1208,9 @@ export const register: Register = (on, opts) => {
           String(o.threshold),
           v => ({ threshold: Number(v) }),
         )}
+        {picker('preview', 'Preview the handoff before creating', onOff, o.previewHandoff ? 'on' : 'off', v => ({
+          previewHandoff: v === 'on',
+        }))}
         {picker('rename', 'Rename the previous session', onOff, o.renamePrevious ? 'on' : 'off', v => ({
           renamePrevious: v === 'on',
         }))}
