@@ -127,6 +127,21 @@ pide: la sesión actual crea la parte y, con `first`, pasa a ser desde entonces
 la primera sesión de la cadena. `previous` anida cada sesión nueva bajo la que
 la precede, un nivel más abajo cada vez.
 
+**Archivar partes.** Puedes archivar cualquier parte salvo la primera sesión de
+la cadena: con `first`, las demás cuelgan de ella y no se mueve nada. Distinto es
+una parte de la que cuelga otra parte, cosa que pasa con «Create it under this
+session», `/follow-up here`, `previous` o con partes creadas mientras la primera
+sesión estaba archivada. Al archivarla, las partes que cuelgan de ella salen del
+anidamiento y del grupo en el que estaban. Follow-up no puede mover una sesión
+bajo otra; solo la app (clic derecho → Nest in), así que anida esas partes bajo
+la primera sesión antes de archivar, o archívalas también.
+
+**Volver a usar una primera sesión archivada.** Desarchívala y pon su id en la
+etiqueta `follow-up-root:` de la sesión desde la que haces el follow-up
+(follow-up lee la primera sesión de esa etiqueta, no recorriendo la cadena hacia
+atrás). Las partes nuevas vuelven a colgar de ella. Las creadas mientras tanto
+se quedan donde están, y la numeración sigue a la parte que la pide (1.3.1).
+
 ## Uso
 
 ### El comando
