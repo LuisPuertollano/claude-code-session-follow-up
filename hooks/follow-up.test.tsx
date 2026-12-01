@@ -14,6 +14,7 @@ import {
   rootOf,
   isOwnRepo,
   keptHandoff,
+  HANDOFF_REQUEST,
   compareVersions,
   syncedNote,
   versionOf,
@@ -1537,4 +1538,21 @@ test('when the first session does not answer, the handoff sent to it is kept', a
   expect(await ui.find({ type: 'Button', key: 'copy-handoff' })).toBeDefined()
   expect(await ui.find({ type: 'Button', key: 'here' })).toBeDefined()
   await ui.unmount()
+})
+
+test('the handoff asks for binding corrections and for what was rejected, with the reason', () => {
+  const sections = HANDOFF_REQUEST.split('\n').filter(l => l.startsWith('## '))
+  expect(sections).toEqual([
+    '## Goal',
+    '## Current state',
+    '## Decisions',
+    '## User preferences and instructions',
+    '## User corrections (binding)',
+    '## Tried or rejected',
+    '## Next steps',
+    '## Open questions',
+    '## Reference data',
+  ])
+  expect(HANDOFF_REQUEST).toContain('The new session must follow these.')
+  expect(HANDOFF_REQUEST).toContain('each with the reason')
 })

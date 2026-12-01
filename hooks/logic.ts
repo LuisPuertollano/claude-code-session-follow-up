@@ -506,8 +506,10 @@ What is done, what is half-done and where (files, branch, last commit, PR).
 Each decision and why, the user's included.
 ## User preferences and instructions
 Rules, formats, tone and language the user asked for in this session.
-## What did not work
-Failed attempts and why, so they are not repeated.
+## User corrections (binding)
+Each time the user corrected you or said no: what was wrong and what is right instead. The new session must follow these.
+## Tried or rejected
+Approaches that were tried and failed, and options that were considered and turned down, each with the reason, so they are neither repeated nor proposed again.
 ## Next steps
 Ordered list of what is left.
 ## Open questions

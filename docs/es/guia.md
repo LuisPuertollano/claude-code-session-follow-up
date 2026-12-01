@@ -45,7 +45,8 @@ flowchart TD
 3. **Escribe el traspaso él solo**, con `$.model.fork`: una pregunta aparte
    sobre la conversación actual que no le añade nada y no la compacta. El
    traspaso tiene secciones fijas (objetivo, estado actual, decisiones,
-   preferencias del usuario, lo que no funcionó, próximos pasos, preguntas
+   preferencias del usuario, correcciones del usuario, que obligan a la sesión
+   nueva, lo que se probó o descartó y por qué, próximos pasos, preguntas
    abiertas, datos de referencia) y se escribe **en el idioma que uses en la
    sesión**. Justo después de que una sesión se reanude en un contenedor nuevo,
    o tras `/clear`, no hay nada que bifurcar hasta que termine un turno: en ese

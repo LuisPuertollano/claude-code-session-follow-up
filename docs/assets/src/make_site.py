@@ -35,7 +35,7 @@ T = {
         "why_h": "Why not just compact?",
         "why": [
             ("Nothing is lost", "The current session is not compacted, deleted or archived. Every message and tool result is still there."),
-            ("A clean start", "The new session begins with an empty context and a structured handoff: goal, state, decisions, next steps."),
+            ("A clean start", "The new session begins with an empty context and a structured handoff: goal, state, decisions, your corrections, what was ruled out and why, next steps."),
             ("It looks things up", "If the handoff misses a detail, the new session reads the previous one instead of guessing."),
         ],
         "how_h": "What one command does",
@@ -81,7 +81,7 @@ T = {
         "why_h": "¿Por qué no compactar sin más?",
         "why": [
             ("No se pierde nada", "La sesión actual no se compacta, ni se borra, ni se archiva. Todos los mensajes y resultados siguen ahí."),
-            ("Un comienzo limpio", "La sesión nueva empieza con el contexto vacío y un traspaso ordenado: objetivo, estado, decisiones, próximos pasos."),
+            ("Un comienzo limpio", "La sesión nueva empieza con el contexto vacío y un traspaso ordenado: objetivo, estado, decisiones, tus correcciones, lo descartado y por qué, próximos pasos."),
             ("Consulta en vez de suponer", "Si al traspaso le falta un detalle, la sesión nueva lee la anterior en vez de inventárselo."),
         ],
         "how_h": "Lo que hace un solo comando",
