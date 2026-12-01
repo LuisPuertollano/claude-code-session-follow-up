@@ -59,7 +59,7 @@ The details, step by step, are in the [guide](docs/guide.md#what-happens-when-yo
 | The session you were in | replaced by a summary | stays | archived | **stays, not compacted** |
 | Who opens the new session | (same session) | you, by pasting | Claude Code | **follow-up**, with the same environment, repository, branch and tags |
 | Structured handoff | free summary | fixed sections, with corrections | fixed sections, with rejected approaches | fixed sections, with binding corrections and what was tried or rejected |
-| Review the handoff first | no | yes, while pasting | accept / edit / cancel | not yet; if creating fails it is kept to paste |
+| Review the handoff first | no | yes, while pasting | accept / edit / cancel | optional: create, cancel or add notes; kept to paste if creating fails |
 | The new session can read the old one | no | no | links only | **yes**, its transcript |
 | Where | Claude Code | Claude Code, desktop app, Cowork | Claude Code (not built) | Claude Code: cloud sessions; your computer, experimental |
 

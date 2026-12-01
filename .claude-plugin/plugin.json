@@ -1,6 +1,6 @@
 {
   "name": "follow-up",
-  "version": "1.2.0",
+  "version": "1.3.0",
   "description": "Continue in a fresh Claude Code session without compacting the current one: same environment, repository and branch, an automatic handoff, and a link between both.",
   "author": {
     "name": "LuisPuertollano",
@@ -113,6 +113,12 @@
       "title": "Claude command (local sessions)",
       "description": "The command that starts Claude Code on this computer, used to open the new session in local sessions. Leave «claude» unless your PATH resolves a different install.",
       "default": "claude"
+    },
+    "preview_handoff": {
+      "type": "boolean",
+      "title": "Preview the handoff",
+      "description": "Shows the handoff and asks before creating the new session: create it, cancel, or add notes under “Other”. Off: one press, no questions.",
+      "default": false
     }
   }
 }

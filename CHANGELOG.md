@@ -3,6 +3,14 @@
 Every change that reaches `main` bumps `version` in `.claude-plugin/plugin.json`
 and gets a line here, so installs with auto-update pick it up.
 
+## 1.3.0
+
+- Optional preview of the handoff (`preview_handoff`, `/follow-up preview
+  on|off`, or the panel), off by default: the handoff is shown in the
+  transcript and the panel, then Claude Code's question dialog asks to create
+  the session, cancel, or add notes under “Other”, which go into the handoff as
+  “Notes from the user (binding)”. Cancelling keeps the handoff to paste.
+
 ## 1.2.0
 
 - The handoff has two more fixed sections: **User corrections (binding)**,

@@ -143,6 +143,7 @@ la precede, un nivel más abajo cada vez.
 | `/follow-up effort session\|low\|medium\|high` | Esfuerzo usado para escribir el traspaso. |
 | `/follow-up start wait\|continue` | Qué hace primero la sesión nueva. |
 | `/follow-up stash on\|off` | Bloquear o no si hay un `git stash` pendiente. |
+| `/follow-up preview on\|off` | Mostrar el traspaso y preguntar antes de crear la sesión nueva, o no. |
 | `/follow-up nest first\|group\|previous` | Dónde van las sesiones nuevas (ver arriba). |
 | `/follow-up word part\|parte\|partie\|Teil\|deel` | La palabra de los títulos. |
 | `/follow-up short on\|off` | Títulos «parte 2» en vez de «Mi tarea · parte 2». |
@@ -170,6 +171,17 @@ dibujan la banda y el panel con sus desplegables (29-11-2026).
 > plugin desde el principio. Todo funciona también con el comando, y
 > `/follow-up options` responde con las opciones como menú de texto donde
 > ninguna app dibuja el panel.
+
+### Revisar el traspaso antes
+
+Con `/follow-up preview on` (o **Preview the handoff before creating** en el
+panel), follow-up enseña el traspaso antes de crear nada: en el registro y en
+el panel. Después pregunta en el diálogo de preguntas de Claude Code:
+**Create it**, **Cancel**, o escribe en **Other** lo que quieras añadir. Lo que
+escribas entra en el traspaso como última sección, «Notes from the user
+(binding)». Cancelar, o cerrar el diálogo, no crea nada y guarda el traspaso
+(ver abajo). El traspaso en sí no se puede editar línea a línea: la API de mods
+no tiene un campo de texto de varias líneas.
 
 ### Si no se puede crear la sesión nueva
 
@@ -240,6 +252,7 @@ sustituye campo a campo y se guarda en el almacén del mod (`$.store`).
 | `nest_under` | `first`, `group`, `previous` | `first` | Dónde van las sesiones nuevas (ver arriba). |
 | `part_word` | `part`, `parte`, `partie`, `Teil`, `deel` | `part` | La palabra de los títulos. |
 | `short_titles` | on / off | off | «parte 2» en vez de «Mi tarea · parte 2». |
+| `preview_handoff` | on / off | off | Muestra el traspaso y pregunta antes de crear la sesión nueva (ver abajo). Desactivado: una pulsación y ninguna pregunta. |
 | `claude_command` | un comando | `claude` | Comando que arranca Claude Code, para la sesión nueva en un ordenador local. Solo en la configuración del plugin. |
 
 ## Instalar

@@ -51,6 +51,7 @@ export const baseOptions = (o: Record<string, unknown> = {}): Options => ({
   partWord: oneOf(PART_WORD_CHOICES, o.part_word, 'part'),
   shortTitles: onOff(o.short_titles, false),
   claudeCommand: typeof o.claude_command === 'string' && o.claude_command.trim() ? o.claude_command.trim() : 'claude',
+  previewHandoff: onOff(o.preview_handoff, false),
 })
 
 /** What was set from the panel or with /follow-up overrides the manifest, field by field. */
@@ -68,6 +69,7 @@ export const merge = (base: Options, set: unknown): Options => {
     partWord: oneOf(PART_WORD_CHOICES, s.partWord, base.partWord),
     shortTitles: onOff(s.shortTitles, base.shortTitles),
     claudeCommand: base.claudeCommand,
+    previewHandoff: onOff(s.previewHandoff, base.previewHandoff),
   }
 }
 
@@ -93,6 +95,7 @@ export const HELP = [
   '/follow-up effort session|low|medium|high',
   '/follow-up start wait|continue  what the new session does first',
   '/follow-up stash on|off         block on a pending git stash',
+  '/follow-up preview on|off       show the handoff and ask before creating',
   '/follow-up nest first|group|previous  where new sessions go (see the README)',
   `/follow-up word ${PART_WORD_CHOICES.join('|')}  the word in the titles`,
   '/follow-up short on|off         titles “part 2” instead of “My task · part 2”',
@@ -121,6 +124,10 @@ export const parseCommand = (args: string): Command => {
     case 'threshold': {
       const n = Number(value.replace('%', ''))
       return THRESHOLDS.includes(n) ? { kind: 'set', change: { threshold: n } } : bad('threshold')
+    }
+    case 'preview': {
+      const b = value === 'on' ? true : value === 'off' ? false : undefined
+      return b === undefined ? bad('preview') : { kind: 'set', change: { previewHandoff: b } }
     }
     case 'rename':
     case 'stash': {
@@ -159,6 +166,7 @@ export const describeOptions = (o: Options): string =>
     `handoff effort: ${o.handoffEffort}`,
     `new session start: ${o.newSessionStart}`,
     `block on git stash: ${o.blockOnStash ? 'on' : 'off'}`,
+    `preview the handoff: ${o.previewHandoff ? 'on' : 'off'}`,
     `new sessions go under: ${NEST_DESCRIPTION[o.nestUnder]}`,
     `titles: ${o.shortTitles ? `${o.partWord} N` : `<task> · ${o.partWord} N`}`,
   ].join('\n')
@@ -171,6 +179,8 @@ export const describePhase = (p: Phase): string => {
       return 'checking that everything is pushed…'
     case 'writing':
       return 'writing the handoff…'
+    case 'reviewing':
+      return 'waiting for you to review the handoff'
     case 'creating':
       return 'creating the new session…'
     case 'waiting':
@@ -517,6 +527,21 @@ What must be asked or checked.
 ## Reference data
 IDs, paths, URLs, commands and concrete values the new session will need.`
 
+/** The question asked when the handoff is previewed; its first option creates, the second cancels. */
+export const REVIEW_QUESTION = 'Create the new session with the handoff shown above? Anything you type under “Other” is added to it.'
+export const REVIEW_OPTIONS = ['Create it', 'Cancel'] as const
+
+/**
+ * The handoff after the review: unchanged, with the person's notes added, or
+ * undefined when they cancelled.
+ */
+export const reviewed = (handoff: string, answer: string): string | undefined => {
+  const a = answer.trim()
+  if (a === REVIEW_OPTIONS[1] || a === '') return undefined
+  if (a === REVIEW_OPTIONS[0]) return handoff
+  return `${handoff.trimEnd()}\n\n## Notes from the user (binding)\n${a}`
+}
+
 /** A handoff written before the attempt failed: kept for the person to paste into a new session. */
 export const keptHandoff = (handoff: string): string =>
   [
@@ -735,6 +760,8 @@ export const optionsMenu = (o: Options): string =>
     ...STARTS.map(x => `  ${x === o.newSessionStart ? '●' : '○'} /follow-up start ${x}   (${x === 'wait' ? 'sums up and waits' : 'carries on'})`),
     `Block on git stash — now: ${o.blockOnStash ? 'on' : 'off'}`,
     `  ${o.blockOnStash ? '●' : '○'} /follow-up stash on   ${o.blockOnStash ? '○' : '●'} /follow-up stash off`,
+    `Preview the handoff before creating — now: ${o.previewHandoff ? 'on' : 'off'}`,
+    `  ${o.previewHandoff ? '●' : '○'} /follow-up preview on   ${o.previewHandoff ? '○' : '●'} /follow-up preview off`,
     '',
     'Back to the plugin configuration: /follow-up reset',
   ].join('\n')

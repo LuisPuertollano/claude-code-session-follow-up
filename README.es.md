@@ -62,7 +62,7 @@ El detalle, paso a paso, está en la [guía](docs/es/guia.md#qué-pasa-al-ejecut
 | La sesión en la que estabas | se sustituye por un resumen | se queda | se archiva | **se queda, sin compactar** |
 | Quién abre la sesión nueva | (la misma sesión) | tú, pegando | Claude Code | **follow-up**, con el mismo entorno, repositorio, rama y etiquetas |
 | Traspaso estructurado | resumen libre | secciones fijas, con correcciones | secciones fijas, con enfoques descartados | secciones fijas, con correcciones vinculantes y lo probado o descartado |
-| Revisar el traspaso antes | no | sí, al pegarlo | aceptar / editar / cancelar | todavía no; si falla la creación se guarda para pegarlo |
+| Revisar el traspaso antes | no | sí, al pegarlo | aceptar / editar / cancelar | opcional: crear, cancelar o añadir notas; se guarda para pegarlo si falla la creación |
 | La sesión nueva puede leer la anterior | no | no | solo enlaces | **sí**, su conversación |
 | Dónde | Claude Code | Claude Code, app de escritorio, Cowork | Claude Code (no existe) | Claude Code: sesiones en la nube; en tu ordenador, experimental |
 
