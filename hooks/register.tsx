@@ -39,6 +39,7 @@ import {
   jsonOf,
   merge,
   optionsMenu,
+  partOf,
   partsInList,
   parseCommand,
   parseSymref,
@@ -729,7 +730,11 @@ async function handleRequest($: E, base: Options, req: FollowUpRequest): Promise
   }
 
   const o = await effective($, base)
-  const t = titles(me.title, await takenParts($), o.partWord, o.shortTitles)
+  // The requester's own part counts too: parts this session did not create
+  // (made while it was archived, or by an earlier first session) are not its children.
+  const asking = partOf(requester.title)
+  const taken = [...(await takenParts($)), ...(asking === undefined ? [] : [asking])]
+  const t = titles(me.title, taken, o.partWord, o.shortTitles)
   const parent: CurrentSession = {
     ...req.requester,
     id: requester.id,
