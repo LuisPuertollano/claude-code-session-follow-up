@@ -876,6 +876,30 @@ test('the first session creates the next part for its chain, renames itself and 
   expect(answer?.ok && answer.part).toBe(3)
 })
 
+test('the first session numbers after the part that asks, even one it did not create', async ($, on) => {
+  // The first session was archived while parts 3 to 9 were made by others: its only child is part 2.
+  const requester = session(REQ_ID, 'Mod · part 9', [`follow-up-of:${ROOT_ID}`, `follow-up-root:${ROOT_ID}`])
+  const m = mount(on, {
+    self: session(ROOT_ID, 'Mod · part 1 → part 2'),
+    sessions: { [REQ_ID]: requester },
+    children: ['Mod · part 2'],
+  })
+  await start($)
+  const req = {
+    v: 1 as const,
+    requestId: 'r10',
+    rootId: ROOT_ID,
+    requester: readSession(requester) as CurrentSession,
+    handoff: '## Goal\nKeep going.',
+    start: 'wait' as const,
+  }
+  await $.session.receive({ origin: { kind: 'peer-send-message' }, text: encodeRequest(req) } as never)
+  expect(m.calls.find(c => c.tool === 'create_session')?.args.title).toBe('Mod · part 10')
+  expect(m.calls.find(c => c.tool === 'set_session_title')?.args.title).toBe('Mod · part 1 → part 10')
+  const answer = decodeReply(m.sent[0]?.message ?? '')
+  expect(answer?.ok && answer.part).toBe(10)
+})
+
 test('the first session refuses a request from outside its chain', async ($, on) => {
   const m = mount(on, {
     self: session(ROOT_ID, 'Mod'),

@@ -3,6 +3,13 @@
 Every change that reaches `main` bumps `version` in `.claude-plugin/plugin.json`
 and gets a line here, so installs with auto-update pick it up.
 
+## 1.3.1
+
+- The first session numbers a new part after the part that asks for it, not
+  only after its own title and the parts it created itself. Parts made by
+  other sessions (while the first one was archived, for example) no longer
+  make it reuse a number: part 9 now gets part 10, not part 3.
+
 ## 1.3.0
 
 - Optional preview of the handoff (`preview_handoff`, `/follow-up preview
