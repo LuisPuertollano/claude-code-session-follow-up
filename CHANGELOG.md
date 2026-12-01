@@ -3,6 +3,14 @@
 Every change that reaches `main` bumps `version` in `.claude-plugin/plugin.json`
 and gets a line here, so installs with auto-update pick it up.
 
+## 1.3.2
+
+- The folder copy that updates itself from `main` no longer announces
+  “updated 1.3.1 → 1.3.1; it loads with the next session” when the new commits
+  do not change the version (documentation only): it updates silently and
+  `/follow-up status` says it is up to date, with newer commits and no new
+  version.
+
 ## 1.3.1
 
 - The first session numbers a new part after the part that asks for it, not

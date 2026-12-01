@@ -131,7 +131,7 @@ const mount = (
     wrapOthers?: boolean
     nothingToFork?: boolean
     outcome?: string
-    pluginClone?: { behind: boolean; dirty?: boolean }
+    pluginClone?: { behind: boolean; dirty?: boolean; sameVersion?: boolean }
     synced?: string
     transcript?: unknown[]
   } = {},
@@ -200,7 +200,7 @@ const mount = (
     if (pc && e.argv[1] === 'fetch') return ok('')
     if (pc && e.argv[1] === 'rev-parse' && e.argv[2] === 'FETCH_HEAD') return ok(pc.behind ? 'bbbb\n' : 'aaaa\n')
     if (pc && e.argv[1] === 'rev-parse' && e.argv[2] === 'HEAD') return ok('aaaa\n')
-    if (pc && e.argv[1] === 'show') return ok(merged.length ? '{"version":"0.4.9"}' : '{"version":"0.4.7"}')
+    if (pc && e.argv[1] === 'show') return ok(merged.length && !pc.sameVersion ? '{"version":"0.4.9"}' : '{"version":"0.4.7"}')
     if (pc && e.argv[1] === 'merge') {
       merged.push(String(e.init?.cwd))
       return ok('')
@@ -1396,6 +1396,17 @@ test('a folder copy behind main fast-forwards itself and says so', async ($, on)
   expect(m.merged).toHaveLength(1)
   expect(m.toasts.some(t => t.includes('0.4.7 → 0.4.9'))).toBe(true)
   expect((await command($, 'status')).text).toContain('updated 0.4.7 → 0.4.9')
+})
+
+test('a copy behind main by commits without a new version updates silently', async ($, on) => {
+  const m = mount(on, { pluginClone: { behind: true, sameVersion: true } })
+  await start($)
+  await settle()
+  expect(m.merged).toHaveLength(1)
+  expect(m.toasts.some(t => t.includes('→'))).toBe(false)
+  const status = (await command($, 'status')).text
+  expect(status).toContain('up to date with main (0.4.7; newer commits without a new version)')
+  expect(status).not.toContain('0.4.7 → 0.4.7')
 })
 
 test('an up-to-date copy is left alone', async ($, on) => {

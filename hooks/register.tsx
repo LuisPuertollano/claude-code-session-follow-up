@@ -347,6 +347,11 @@ async function selfUpdate($: E): Promise<void> {
       return
     }
     const after = versionOf((await step(['show', 'HEAD:.claude-plugin/plugin.json'])) ?? '')
+    if (before && before === after) {
+      // Commits that do not change the plugin (documentation): nothing new to load, nothing to announce.
+      selfUpdated = `up to date with main (${after}; newer commits without a new version)`
+      return
+    }
     selfUpdated = `updated ${before ?? '?'} → ${after ?? '?'}; it loads with the next session or reload`
     $.ui.log(`follow-up: ${selfUpdated}`)
     $.ui.toast(`follow-up ${selfUpdated}.`)
