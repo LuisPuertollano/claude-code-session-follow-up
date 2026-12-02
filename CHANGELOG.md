@@ -3,6 +3,12 @@
 Every change that reaches `main` bumps `version` in `.claude-plugin/plugin.json`
 and gets a line here, so installs with auto-update pick it up.
 
+## 1.4.1
+
+- The context label also names the compaction window chosen with
+  `/autocompact` when it differs from where compaction runs: “50 % of
+  auto-compact at 902k (1M chosen)”. Follow-up only reads that choice.
+
 ## 1.4.0
 
 - The context percentage, and with it the warning threshold, is measured
