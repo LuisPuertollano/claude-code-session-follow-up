@@ -259,7 +259,7 @@ sustituye campo a campo y se guarda en el almacén del mod (`$.store`).
 | Opción | Valores | Por defecto | Para qué |
 |---|---|---|---|
 | `mode` | `manual`, `warn`, `intercept` | `warn` | Cuándo interviene (ver arriba). |
-| `threshold` | `50` … `90` | `80` | % de contexto al que avisa. |
+| `threshold` | `50` … `90` | `80` | % de contexto al que avisa: del umbral de compactación automática cuando Claude Code compacta antes del final de la ventana (400k en un modelo de 1M por defecto), si no de la ventana. La banda y `/follow-up status` dicen cuál («40 % of auto-compact at 400k»). |
 | `rename_previous` | on / off | on | Añade «→ part N» al título de la sesión anterior. |
 | `handoff_effort` | `session`, `low`, `medium`, `high` | `session` | Cuánto piensa el modelo al escribir el traspaso. `session` aprovecha mejor la caché del prompt; otro nivel puede reescribir la caché de toda la conversación una vez, lo que cuesta más. |
 | `new_session_start` | `wait`, `continue` | `wait` | `wait`: la sesión nueva resume y espera. `continue`: sigue con los próximos pasos. |

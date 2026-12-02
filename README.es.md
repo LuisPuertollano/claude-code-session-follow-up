@@ -110,7 +110,8 @@ Por qué, y qué hay que saber: [guía → Instalar](docs/es/guia.md#instalar).
 
 Donde la app dibuja mods, una banda sobre el prompt muestra el contexto usado y
 un botón **New session**. Tres modos deciden cuándo interviene: `manual`, `warn`
-(el predeterminado: avisa al 80 % del contexto) e `intercept` (además veta la
+(el predeterminado: avisa al 80 % del contexto, contado hasta la compactación
+automática cuando llega antes, como los 400k en un modelo de 1M) e `intercept` (además veta la
 compactación automática). Todos los comandos y opciones:
 [guía → Uso](docs/es/guia.md#uso).
 

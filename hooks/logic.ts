@@ -695,8 +695,34 @@ export const syncedNote = (loaded: string | undefined, synced: string | undefine
   return `your account has ${synced}, newer than the loaded ${loaded}, but the folder copy takes precedence; it updates itself from main and loads with the next session`
 }
 
-export const thresholdNote = (p: number): string =>
-  `[follow-up] This session's context is at ${p} %. At the end of your next reply, tell the user so in one line, in their language, and remind them that /follow-up continues in a new session without compacting this one. Do not start the follow-up yourself.`
+/** A token count for a label: 400k, 1M. */
+export const tokenLabel = (n: number): string =>
+  n >= 1_000_000 && n % 1_000_000 === 0 ? `${n / 1_000_000}M` : `${Math.round(n / 1000)}k`
+
+export type ContextFill = { percent: number; limit: number; basis: 'auto-compact' | 'window' }
+
+/**
+ * How full the context is, against the point where Claude Code compacts it
+ * automatically when that comes before the end of the window (a 400k
+ * auto-compact threshold on a 1M model), else against the window.
+ */
+export const contextFill = (
+  tokens: number | undefined,
+  window: number,
+  autoCompact?: number,
+): ContextFill | null => {
+  if (tokens === undefined || !(window > 0)) return null
+  const early = autoCompact !== undefined && autoCompact > 0 && autoCompact < window
+  const limit = early ? autoCompact : window
+  return { percent: Math.round((tokens / limit) * 100), limit, basis: early ? 'auto-compact' : 'window' }
+}
+
+/** What a percentage is measured against, for labels: “of auto-compact at 400k”. */
+export const fillBasis = (f: { limit: number; basis: 'auto-compact' | 'window' }): string =>
+  f.basis === 'auto-compact' ? `of auto-compact at ${tokenLabel(f.limit)}` : `of the ${tokenLabel(f.limit)} window`
+
+export const thresholdNote = (p: number, basis?: string): string =>
+  `[follow-up] This session's context is at ${p} %${basis ? ` ${basis}` : ''}. At the end of your next reply, tell the user so in one line, in their language, and remind them that /follow-up continues in a new session without compacting this one. Do not start the follow-up yourself.`
 
 // ── Local sessions (your own computer) ──────────────────────────────────────
 
