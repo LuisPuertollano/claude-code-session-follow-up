@@ -346,6 +346,22 @@ descargue antes de que arranque Claude y nómbralo en `CLAUDE_CODE_PLUGIN_DIRS`:
 
 - **Variable de entorno:** `CLAUDE_CODE_PLUGIN_DIRS=/opt/follow-up`
 
+**Si usas también model-router.** Del mismo modo se carga el plugin
+[model-router](https://github.com/LuisPuertollano/claude-model-router) en las
+sesiones que crea follow-up. Añade al setup script, debajo de las líneas de
+follow-up, y consérvalas cuando lo cambies:
+
+```bash
+# model-router setup
+rm -rf /opt/model-router
+git clone --depth 1 https://github.com/LuisPuertollano/claude-model-router /opt/model-router || true
+```
+
+y pon las dos carpetas en la variable, separadas por `:`:
+`CLAUDE_CODE_PLUGIN_DIRS=/opt/follow-up:/opt/model-router`. Si falta una
+carpeta, la otra se carga igual. Los dos plugins se instalan por separado; no
+comparten marketplace.
+
 Entonces se carga como `follow-up@inline`. Dos cosas a saber:
 
 - **Gana la copia de la carpeta.** En una sesión que también recibe follow-up

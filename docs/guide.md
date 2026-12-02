@@ -339,6 +339,22 @@ and name it in `CLAUDE_CODE_PLUGIN_DIRS`:
 
 - **Environment variable:** `CLAUDE_CODE_PLUGIN_DIRS=/opt/follow-up`
 
+**If you also use model-router.** The same way loads the
+[model-router](https://github.com/LuisPuertollano/claude-model-router) plugin
+in the sessions follow-up creates. Add to the setup script, below follow-up's
+lines, and keep them when you change it:
+
+```bash
+# model-router setup
+rm -rf /opt/model-router
+git clone --depth 1 https://github.com/LuisPuertollano/claude-model-router /opt/model-router || true
+```
+
+and list both folders in the variable, separated by `:`:
+`CLAUDE_CODE_PLUGIN_DIRS=/opt/follow-up:/opt/model-router`. If one folder is
+missing, the other still loads. The two plugins are installed separately; they
+have no shared marketplace.
+
 It then loads as `follow-up@inline`. Two things to know:
 
 - **The folder copy wins.** In a session that also gets follow-up synced from
