@@ -827,7 +827,8 @@ async function readContext($: E): Promise<number | null> {
     }
     const { tokens, window, breakdown } = usage.context
     const autoCompact = breakdown?.isAutoCompactEnabled ? breakdown.autoCompactThreshold : undefined
-    const fill = contextFill(tokens, window, autoCompact)
+    // rawMaxTokens: the compaction window as chosen (/autocompact), or the model's limit.
+    const fill = contextFill(tokens, window, autoCompact, breakdown?.rawMaxTokens)
     const p = fill ? fill.percent : (usage.context.percent ?? null)
     contextBasis = fill ? fillBasis(fill) : undefined
     await update($, context, () => p)

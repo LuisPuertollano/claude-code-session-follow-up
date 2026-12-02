@@ -253,7 +253,7 @@ field and is kept in the mod's store (`$.store`).
 | Option | Values | Default | What for |
 |---|---|---|---|
 | `mode` | `manual`, `warn`, `intercept` | `warn` | When it kicks in (see above). |
-| `threshold` | `50` … `90` | `80` | % of context at which it warns: of the auto-compact threshold when Claude Code compacts before the end of the window (400k on a 1M model by default), else of the window. The band and `/follow-up status` say which (“40 % of auto-compact at 400k”). |
+| `threshold` | `50` … `90` | `80` | % of context at which it warns: of the auto-compact threshold when Claude Code compacts before the end of the window (400k on a 1M model by default), else of the window. The band and `/follow-up status` say which, and the compaction window you chose with `/autocompact` when it differs (“40 % of auto-compact at 902k (1M chosen)”). Follow-up only reads that choice; it never changes it. |
 | `rename_previous` | on / off | on | Appends “→ part N” to the previous session's title. |
 | `handoff_effort` | `session`, `low`, `medium`, `high` | `session` | How hard the model thinks while writing the handoff. `session` makes the best use of the prompt cache; another level may rewrite the cache for the whole conversation once, which costs more. |
 | `new_session_start` | `wait`, `continue` | `wait` | `wait`: the new session sums up and waits. `continue`: it carries on with the next steps. |

@@ -140,6 +140,8 @@ const mount = (
     tokens?: number
     /** The auto-compact threshold the breakdown reports (on). */
     autoCompact?: number
+    /** The compaction window the breakdown reports (rawMaxTokens). */
+    chosen?: number
   } = {},
 ) => {
   const calls: Call[] = []
@@ -164,7 +166,11 @@ const mount = (
       context.percent = Math.round(o.tokens / 10_000)
     }
     if (e?.breakdown && o.autoCompact !== undefined) {
-      context.breakdown = { isAutoCompactEnabled: true, autoCompactThreshold: o.autoCompact }
+      context.breakdown = {
+        isAutoCompactEnabled: true,
+        autoCompactThreshold: o.autoCompact,
+        ...(o.chosen !== undefined ? { rawMaxTokens: o.chosen } : {}),
+      }
     }
     return { value: { startedAt: 0, context } as never }
   })
@@ -1431,6 +1437,14 @@ test('context is measured against an auto-compact threshold below the window', a
   expect((await command($, 'status')).text).toContain('Context: 85 % of auto-compact at 400k')
 })
 
+test('the label says the compaction window the user chose', async ($, on) => {
+  // “1M” chosen with /autocompact: the engine compacts at 901 600.
+  mount(on, { tokens: 450_800, autoCompact: 901_600, chosen: 1_000_000 })
+  await start($)
+  await settle()
+  expect((await command($, 'status')).text).toContain('Context: 50 % of auto-compact at 902k (1M chosen)')
+})
+
 test('without an earlier auto-compact threshold, context is measured against the window', async ($, on) => {
   mount(on, { tokens: 340_000, autoCompact: 1_000_000 })
   await start($)
@@ -1445,6 +1459,9 @@ test('contextFill and its labels', () => {
   expect(contextFill(undefined, 1_000_000, 400_000)).toBeNull()
   expect(fillBasis({ limit: 400_000, basis: 'auto-compact' })).toBe('of auto-compact at 400k')
   expect(fillBasis({ limit: 1_000_000, basis: 'window' })).toBe('of the 1M window')
+  expect(fillBasis(contextFill(1, 1_000_000, 901_600, 1_000_000)!)).toBe('of auto-compact at 902k (1M chosen)')
+  expect(contextFill(1, 1_000_000, 400_000, 400_000)?.chosen).toBeUndefined()
+  expect(contextFill(1, 1_000_000, 368_000, 400_000)?.chosen).toBe(400_000)
   expect(thresholdNote(83, 'of auto-compact at 400k')).toContain('83 % of auto-compact at 400k.')
 })
 
