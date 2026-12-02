@@ -105,7 +105,8 @@ Why, and what to know about it: [guide → Install](docs/guide.md#install).
 
 Where the app draws mods, a band above the prompt shows the context used and a
 **New session** button. Three modes decide when it steps in: `manual`, `warn`
-(the default: a warning at 80 % of the context) and `intercept` (also vetoes
+(the default: a warning at 80 % of the context, counted up to automatic
+compaction when that comes first, such as 400k on a 1M model) and `intercept` (also vetoes
 automatic compaction). All commands and options:
 [guide → Using it](docs/guide.md#using-it).
 

@@ -25,6 +25,8 @@ import {
   backgroundId,
   baseOptions,
   continuedTitle,
+  contextFill,
+  fillBasis,
   decodeQueued,
   decodeReply,
   decodeRequest,
@@ -807,16 +809,36 @@ async function handleReply($: E, base: Options, answer: FollowUpReply): Promise<
   $.ui.toast(`New session created: ${answer.child.title}`)
 }
 
+/** What the context percentage is measured against, for labels; undefined until measured. */
+let contextBasis: string | undefined
+
+/**
+ * The context used, as a percentage of the auto-compact threshold when Claude
+ * Code compacts before the end of the window, else of the window.
+ */
 async function readContext($: E): Promise<number | null> {
   try {
-    const usage = await $.session.usage()
-    const p = usage.context.percent ?? null
+    let usage
+    try {
+      // A local estimate (no API call), only for the auto-compact threshold.
+      usage = await $.session.usage({ breakdown: 'summary' })
+    } catch {
+      usage = await $.session.usage()
+    }
+    const { tokens, window, breakdown } = usage.context
+    const autoCompact = breakdown?.isAutoCompactEnabled ? breakdown.autoCompactThreshold : undefined
+    const fill = contextFill(tokens, window, autoCompact)
+    const p = fill ? fill.percent : (usage.context.percent ?? null)
+    contextBasis = fill ? fillBasis(fill) : undefined
     await update($, context, () => p)
     return p
   } catch {
     return null
   }
 }
+
+/** “40 % of auto-compact at 400k”, or “40 %” before the basis is known. */
+const ofBasis = (c: number): string => (contextBasis ? `${c} % ${contextBasis}` : `${c} %`)
 
 /**
  * The threshold warning. With an app that draws the mod, a toast. With none
@@ -825,11 +847,11 @@ async function readContext($: E): Promise<number | null> {
 async function warnThreshold($: E, p: number): Promise<void> {
   const surfaces = await $.session.surfaces()
   if (surfaces.length > 0) {
-    $.ui.toast(`Context at ${p} %. Press “New session” or type /follow-up to continue without compacting this one.`)
+    $.ui.toast(`Context at ${ofBasis(p)}. Press “New session” or type /follow-up to continue without compacting this one.`)
     return
   }
   try {
-    await $.session.append({ message: { type: 'user', content: [{ type: 'text', text: thresholdNote(p) }] } })
+    await $.session.append({ message: { type: 'user', content: [{ type: 'text', text: thresholdNote(p, contextBasis) }] } })
   } catch {
     // no note: the warning stays in /follow-up status
   }
@@ -1010,7 +1032,7 @@ export const register: Register = (on, opts) => {
         return {
           text: [
             `Session server (${SERVER}): ${server}`,
-            `Context: ${c ?? '–'} %`,
+            `Context: ${c === null ? '–' : ofBasis(c)}`,
             `State: ${describePhase(p)}`,
             `Running: ${loadedVersion ?? 'unknown'} from ${$.plugin.root}`,
             `This copy: ${selfUpdated ?? 'not checked against main (not a clone of the repository, or still checking)'}`,
@@ -1055,8 +1077,8 @@ export const register: Register = (on, opts) => {
           : running
             ? describePhase(p)
             : high
-              ? `context at ${c} %: continue in a new session`
-              : `follow-up${c !== null ? ` · context ${c} %` : ''}`
+              ? `context at ${ofBasis(c)}: continue in a new session`
+              : `follow-up${c !== null ? ` · context ${ofBasis(c)}` : ''}`
 
     return (
       <Box flexDirection="row" flexWrap="wrap" gap={1} alignItems="center">
@@ -1147,7 +1169,7 @@ export const register: Register = (on, opts) => {
       <Box flexDirection="column" gap={1}>
         <Text bold>Session follow-up</Text>
         <Text dimColor>
-          Context: {c ?? '–'} % · mode {o.mode}
+          Context: {c === null ? '–' : ofBasis(c)} · mode {o.mode}
           {veto ? ' · an automatic compaction was vetoed' : ''}
         </Text>
 

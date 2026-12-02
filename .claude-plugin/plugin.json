@@ -1,6 +1,6 @@
 {
   "name": "follow-up",
-  "version": "1.3.2",
+  "version": "1.4.0",
   "description": "Continue in a fresh Claude Code session without compacting the current one: same environment, repository and branch, an automatic handoff, and a link between both.",
   "author": {
     "name": "LuisPuertollano",
@@ -32,7 +32,7 @@
     "threshold": {
       "type": "string",
       "title": "Warning threshold (% of context)",
-      "description": "Share of the context window at which follow-up warns (warn and intercept modes).",
+      "description": "Share of the context at which follow-up warns (warn and intercept modes): of the auto-compact threshold when Claude Code compacts before the end of the window, else of the window.",
       "options": [
         "50",
         "60",

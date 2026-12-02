@@ -42,6 +42,8 @@ import {
   refusedEffort,
   secondCopy,
   thresholdNote,
+  contextFill,
+  fillBasis,
   titles,
   withoutEffort,
 } from './logic'
@@ -134,6 +136,10 @@ const mount = (
     pluginClone?: { behind: boolean; dirty?: boolean; sameVersion?: boolean }
     synced?: string
     transcript?: unknown[]
+    /** Tokens in the context; with it the mock reports tokens and a 1M window. */
+    tokens?: number
+    /** The auto-compact threshold the breakdown reports (on). */
+    autoCompact?: number
   } = {},
 ) => {
   const calls: Call[] = []
@@ -151,9 +157,17 @@ const mount = (
   on('session.receive', (_, e) => ({ text: e.text }))
   on('session.root', () => ({ value: o.root ?? '/home/user/project' }))
   on('session.surfaces', () => ({ value: ['desktop'] }))
-  on('session.usage', () => ({
-    value: { startedAt: 0, context: { percent: o.percent ?? 40, window: 1_000_000 } } as never,
-  }))
+  on('session.usage', (_, e) => {
+    const context: Record<string, unknown> = { percent: o.percent ?? 40, window: 1_000_000 }
+    if (o.tokens !== undefined) {
+      context.tokens = o.tokens
+      context.percent = Math.round(o.tokens / 10_000)
+    }
+    if (e?.breakdown && o.autoCompact !== undefined) {
+      context.breakdown = { isAutoCompactEnabled: true, autoCompactThreshold: o.autoCompact }
+    }
+    return { value: { startedAt: 0, context } as never }
+  })
   on('store.get', (_, e) => ({ value: store.get(e.key) }))
   on('store.set', (_, e) => {
     store.set(e.key, e.value)
@@ -1407,6 +1421,31 @@ test('a copy behind main by commits without a new version updates silently', asy
   const status = (await command($, 'status')).text
   expect(status).toContain('up to date with main (0.4.7; newer commits without a new version)')
   expect(status).not.toContain('0.4.7 → 0.4.7')
+})
+
+test('context is measured against an auto-compact threshold below the window', async ($, on) => {
+  // 340k of a 1M window is 34 %, but 85 % of a 400k auto-compact threshold: past the 80 % warning.
+  mount(on, { tokens: 340_000, autoCompact: 400_000 })
+  await start($)
+  await settle()
+  expect((await command($, 'status')).text).toContain('Context: 85 % of auto-compact at 400k')
+})
+
+test('without an earlier auto-compact threshold, context is measured against the window', async ($, on) => {
+  mount(on, { tokens: 340_000, autoCompact: 1_000_000 })
+  await start($)
+  await settle()
+  expect((await command($, 'status')).text).toContain('Context: 34 % of the 1M window')
+})
+
+test('contextFill and its labels', () => {
+  expect(contextFill(200_000, 1_000_000, 400_000)).toEqual({ percent: 50, limit: 400_000, basis: 'auto-compact' })
+  expect(contextFill(200_000, 1_000_000)).toEqual({ percent: 20, limit: 1_000_000, basis: 'window' })
+  expect(contextFill(200_000, 200_000, 400_000)?.basis).toBe('window')
+  expect(contextFill(undefined, 1_000_000, 400_000)).toBeNull()
+  expect(fillBasis({ limit: 400_000, basis: 'auto-compact' })).toBe('of auto-compact at 400k')
+  expect(fillBasis({ limit: 1_000_000, basis: 'window' })).toBe('of the 1M window')
+  expect(thresholdNote(83, 'of auto-compact at 400k')).toContain('83 % of auto-compact at 400k.')
 })
 
 test('an up-to-date copy is left alone', async ($, on) => {

@@ -3,6 +3,15 @@
 Every change that reaches `main` bumps `version` in `.claude-plugin/plugin.json`
 and gets a line here, so installs with auto-update pick it up.
 
+## 1.4.0
+
+- The context percentage, and with it the warning threshold, is measured
+  against the auto-compact threshold when Claude Code compacts before the end
+  of the window (400k on a 1M model by default), else against the window.
+  Before, 80 % of a 1M window came after compaction at 400k, so the warning
+  never showed. The band, `/follow-up status`, the panel and the warning say
+  what the percentage is of (“40 % of auto-compact at 400k”).
+
 ## 1.3.2
 
 - The folder copy that updates itself from `main` no longer announces
